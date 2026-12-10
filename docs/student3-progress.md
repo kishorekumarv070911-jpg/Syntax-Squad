@@ -255,3 +255,74 @@ Implement AI Leak Detective using character n-gram
 TF-IDF and RapidFuzz text similarity.
 
 Coordinate question bank format with Student 1.
+
+## Milestone 4 - AI Leak Detective
+
+Date: 10 December 2026
+Status: Core matching engine implemented and tested
+
+### Completed functionality
+
+- Character n-gram TF-IDF matching.
+- RapidFuzz text similarity.
+- Combined weighted similarity scoring.
+- Unicode and whitespace normalization.
+- Exact and modified question matching.
+- Top three candidate question reporting.
+- Question-level ambiguity detection.
+- MATCHED, UNCERTAIN and UNMATCHED classification.
+- Processing of 20 to 90 submitted questions.
+- Unique matched question ID extraction.
+- Duplicate question ID rejection.
+- Invalid evidence size rejection.
+
+### Files created or modified
+
+- backend/forensics/forensic_schema.py
+- backend/forensics/text_normalizer.py
+- backend/forensics/leak_detector.py
+- tests/test_forensics.py
+- docs/student3-progress.md
+
+### Actual automated test results
+
+Total tests: 43
+Passed: 43
+Failed: 0
+Execution time: 3.50 seconds
+
+### Previous verified GitHub commit
+
+d23c535
+
+### Algorithm configuration
+
+- TF-IDF weight: 0.70
+- RapidFuzz weight: 0.30
+- Character n-gram range: 2 to 5
+- Match threshold: 0.78
+- Uncertain threshold: 0.55
+- Minimum candidate margin: 0.07
+
+### Current limitations
+
+- Tested using a small synthetic question bank.
+- Full 3000-question benchmark pending.
+- Similarity scores are not calibrated probabilities.
+- Robustness to 10% word edits requires benchmarking.
+- Robustness to 20% fabricated content requires benchmarking.
+- Student 1 question bank integration pending.
+- Investigator authorization pending.
+- Document-level source attribution not implemented yet.
+- Unmatched questions are not necessarily fabricated.
+
+### Estimated overall progress
+
+55% completed.
+45% remaining.
+
+### Next development step
+
+Implement Ghost Ambiguity Engine for single-paper,
+mixed-paper, setter-memory and fabricated-content
+hypotheses with uncertainty reporting.

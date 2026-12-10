@@ -642,3 +642,273 @@ def test_canary_alert_persistence(tmp_path):
     assert event.resource_id == "DEMO_DECOY_002"
 
     assert reopened.get_summary()["HIGH"] == 1
+
+
+
+from backend.forensics.forensic_schema import (
+    QuestionRecord,
+    MatchStatus,
+)
+
+from backend.forensics.leak_detector import (
+    LeakDetector,
+)
+
+from backend.forensics.text_normalizer import (
+    normalize_text,
+)
+
+
+@pytest.fixture
+def synthetic_question_bank():
+
+    return [
+
+        QuestionRecord(
+            question_id="Q001",
+            topic_id="TOPIC_01",
+            setter_id="SETTER_01",
+            text=(
+                "Explain how green plants convert "
+                "sunlight into chemical energy during "
+                "the process of photosynthesis."
+            )
+        ),
+
+        QuestionRecord(
+            question_id="Q002",
+            topic_id="TOPIC_02",
+            setter_id="SETTER_02",
+            text=(
+                "Calculate the gravitational force "
+                "between two objects using Newton's "
+                "law of universal gravitation."
+            )
+        ),
+
+        QuestionRecord(
+            question_id="Q003",
+            topic_id="TOPIC_03",
+            setter_id="SETTER_03",
+            text=(
+                "Describe the structure of an atom "
+                "including protons neutrons and electrons."
+            )
+        ),
+
+        QuestionRecord(
+            question_id="Q004",
+            topic_id="TOPIC_04",
+            setter_id="SETTER_04",
+            text=(
+                "Find the derivative of the polynomial "
+                "function with respect to its variable."
+            )
+        )
+    ]
+
+
+def test_normalization():
+
+    assert normalize_text(
+        "  WHAT   IS  5 + 10? "
+    ) == "what is 5 + 10?"
+
+
+def test_leak_exact_match(
+    synthetic_question_bank
+):
+
+    detector = LeakDetector(
+        synthetic_question_bank
+    )
+
+    result = detector.match_question(
+        synthetic_question_bank[0].text
+    )
+
+    assert result.status == MatchStatus.MATCHED
+
+    assert result.matched_question_id == "Q001"
+
+    assert result.similarity_score >= 0.99
+
+
+def test_leak_modified_question(
+    synthetic_question_bank
+):
+
+    detector = LeakDetector(
+        synthetic_question_bank
+    )
+
+    modified = (
+        synthetic_question_bank[0].text.replace(
+            "sunlight",
+            "sunlite"
+        )
+    )
+
+    result = detector.match_question(modified)
+
+    assert result.status == MatchStatus.MATCHED
+
+    assert result.matched_question_id == "Q001"
+
+
+def test_leak_unmatched_question(
+    synthetic_question_bank
+):
+
+    detector = LeakDetector(
+        synthetic_question_bank
+    )
+
+    result = detector.match_question(
+        "Purple velvet jazz violin concert tickets."
+    )
+
+    assert result.status == MatchStatus.UNMATCHED
+
+    assert result.matched_question_id is None
+
+
+def test_leak_ambiguous_question(
+    synthetic_question_bank
+):
+
+    original = synthetic_question_bank[0]
+
+    duplicate_text = QuestionRecord(
+
+        question_id="Q005",
+
+        topic_id=original.topic_id,
+
+        setter_id="SETTER_05",
+
+        text=original.text
+    )
+
+    detector = LeakDetector(
+        synthetic_question_bank + [duplicate_text]
+    )
+
+    result = detector.match_question(
+        original.text
+    )
+
+    assert result.status == MatchStatus.UNCERTAIN
+
+    assert result.matched_question_id is None
+
+    assert result.score_margin < 0.07
+
+
+def test_leak_batch_analysis(
+    synthetic_question_bank
+):
+
+    detector = LeakDetector(
+        synthetic_question_bank
+    )
+
+    submitted = [
+
+        synthetic_question_bank[i % 4].text
+
+        for i in range(16)
+
+    ] + [
+
+        "Purple velvet jazz violin concert tickets."
+
+        for _ in range(4)
+    ]
+
+    report = detector.analyze_leak(submitted)
+
+    assert report.total_questions == 20
+
+    assert report.matched_count == 16
+
+    assert report.unmatched_count == 4
+
+    assert report.uncertain_count == 0
+
+    assert report.match_rate == 80.0
+
+    assert len(report.matched_question_ids) == 4
+
+
+def test_leak_maximum_batch(
+    synthetic_question_bank
+):
+
+    detector = LeakDetector(
+        synthetic_question_bank
+    )
+
+    submitted = [
+
+        synthetic_question_bank[i % 4].text
+
+        for i in range(90)
+    ]
+
+    report = detector.analyze_leak(submitted)
+
+    assert report.total_questions == 90
+
+    assert report.matched_count == 90
+
+
+@pytest.mark.parametrize("size", [19, 91])
+def test_leak_reject_invalid_batch_size(
+    synthetic_question_bank,
+    size
+):
+
+    detector = LeakDetector(
+        synthetic_question_bank
+    )
+
+    with pytest.raises(ValueError):
+
+        detector.analyze_leak(
+
+            [synthetic_question_bank[0].text] * size
+        )
+
+
+def test_leak_reject_duplicate_ids(
+    synthetic_question_bank
+):
+
+    with pytest.raises(ValueError):
+
+        LeakDetector(
+
+            synthetic_question_bank
+            + [synthetic_question_bank[0]]
+        )
+
+
+def test_leak_reject_empty_question(
+    synthetic_question_bank
+):
+
+    detector = LeakDetector(
+        synthetic_question_bank
+    )
+
+    with pytest.raises(ValueError):
+
+        detector.match_question("   ")
+
+
+def test_leak_reject_empty_bank():
+
+    with pytest.raises(ValueError):
+
+        LeakDetector([])
