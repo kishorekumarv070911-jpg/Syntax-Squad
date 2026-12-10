@@ -1716,6 +1716,262 @@ def test_signed_registry_duplicate_paper(
 
 
 
+from dataclasses import replace
+
+from cryptography.exceptions import InvalidSignature
+
+from backend.generation.signed_dna import (
+    canonical_bytes
+)
+
+from backend.phoenix.authorization import (
+    build_recovery_manifest,
+    verify_recovery_approval
+)
+
+
+@pytest.fixture(scope="module")
+def phoenix_approval_case(variant_result):
+
+    bank, bases, reserve, papers = variant_result
+
+    compromised = {
+        papers[0].questions[0].question_id
+    }
+
+    proposal = propose_recovery(
+        bank,
+        bases,
+        reserve,
+        papers,
+        compromised
+    )
+
+    assert proposal["status"] == "PENDING_AUTHORIZATION"
+
+    arguments = {
+        "bank": bank,
+        "bases": bases,
+        "reserve": reserve,
+        "active_papers": papers,
+        "proposed_papers": proposal["proposed_papers"],
+        "compromised_ids": compromised,
+        "exam_id": "DEMO-EXAM"
+    }
+
+    authority_key = Ed25519PrivateKey.generate()
+
+    manifest = build_recovery_manifest(
+        **arguments
+    )
+
+    signature = authority_key.sign(
+        canonical_bytes(manifest)
+    )
+
+    return {
+        "arguments": arguments,
+        "manifest": manifest,
+        "signature": signature,
+        "authority_key": authority_key
+    }
+
+
+def test_phoenix_valid_approval(phoenix_approval_case):
+
+    case = phoenix_approval_case
+
+    result = verify_recovery_approval(
+        **case["arguments"],
+        signature=case["signature"],
+        authority_public_key=(
+            case["authority_key"].public_key()
+        )
+    )
+
+    assert result["status"] == "APPROVAL_VERIFIED"
+
+    assert result["manifest"] == case["manifest"]
+
+    assert result["manifest"]["affected_count"] > 0
+
+    assert (
+        result["manifest"]["active_hash"]
+        != result["manifest"]["proposed_hash"]
+    )
+
+
+def test_phoenix_wrong_authority(phoenix_approval_case):
+
+    case = phoenix_approval_case
+
+    wrong_key = Ed25519PrivateKey.generate()
+
+    with pytest.raises(InvalidSignature):
+
+        verify_recovery_approval(
+            **case["arguments"],
+            signature=case["signature"],
+            authority_public_key=wrong_key.public_key()
+        )
+
+
+def test_phoenix_invalid_signature(phoenix_approval_case):
+
+    case = phoenix_approval_case
+
+    signature = bytearray(case["signature"])
+
+    signature[0] ^= 1
+
+    with pytest.raises(InvalidSignature):
+
+        verify_recovery_approval(
+            **case["arguments"],
+            signature=bytes(signature),
+            authority_public_key=(
+                case["authority_key"].public_key()
+            )
+        )
+
+
+def test_phoenix_wrong_exam_approval(phoenix_approval_case):
+
+    case = phoenix_approval_case
+
+    arguments = dict(case["arguments"])
+
+    arguments["exam_id"] = "WRONG-EXAM"
+
+    with pytest.raises(InvalidSignature):
+
+        verify_recovery_approval(
+            **arguments,
+            signature=case["signature"],
+            authority_public_key=(
+                case["authority_key"].public_key()
+            )
+        )
+
+
+def test_phoenix_invalid_recovery_version(
+    phoenix_approval_case
+):
+
+    case = phoenix_approval_case
+
+    arguments = dict(case["arguments"])
+
+    proposed = list(arguments["proposed_papers"])
+
+    changed_id = case["manifest"]["changes"][0]["paper_id"]
+
+    for i, paper in enumerate(proposed):
+
+        if paper.paper_id == changed_id:
+
+            proposed[i] = replace(
+                paper,
+                version=paper.version + 5
+            )
+
+            break
+
+    arguments["proposed_papers"] = proposed
+
+    with pytest.raises(ValueError):
+
+        build_recovery_manifest(
+            **arguments
+        )
+
+
+def test_phoenix_compromised_questions_remain(
+    phoenix_approval_case
+):
+
+    arguments = dict(
+        phoenix_approval_case["arguments"]
+    )
+
+    arguments["proposed_papers"] = (
+        arguments["active_papers"]
+    )
+
+    with pytest.raises(ValueError):
+
+        build_recovery_manifest(
+            **arguments
+        )
+
+
+def test_phoenix_unknown_compromised_question(
+    phoenix_approval_case
+):
+
+    arguments = dict(
+        phoenix_approval_case["arguments"]
+    )
+
+    arguments["compromised_ids"] = {
+        "UNKNOWN-QUESTION"
+    }
+
+    with pytest.raises(ValueError):
+
+        build_recovery_manifest(
+            **arguments
+        )
+
+
+def test_phoenix_approval_tampered_paper(
+    phoenix_approval_case
+):
+
+    case = phoenix_approval_case
+
+    arguments = dict(case["arguments"])
+
+    proposed = list(arguments["proposed_papers"])
+
+    changed_id = case["manifest"]["changes"][0]["paper_id"]
+
+    for i, paper in enumerate(proposed):
+
+        if paper.paper_id == changed_id:
+
+            proposed[i] = replace(
+                paper,
+                questions=tuple(
+                    reversed(paper.questions)
+                )
+            )
+
+            break
+
+    arguments["proposed_papers"] = proposed
+
+    modified_manifest = build_recovery_manifest(
+        **arguments
+    )
+
+    assert (
+        modified_manifest["proposed_hash"]
+        != case["manifest"]["proposed_hash"]
+    )
+
+    with pytest.raises(InvalidSignature):
+
+        verify_recovery_approval(
+            **arguments,
+            signature=case["signature"],
+            authority_public_key=(
+                case["authority_key"].public_key()
+            )
+        )
+
+
+
 
 
 
