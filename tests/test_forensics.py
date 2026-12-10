@@ -2296,3 +2296,318 @@ def test_time_machine_empty_database(tmp_path):
     assert report.first_event_at is None
 
     assert report.last_event_at is None
+
+
+
+from types import SimpleNamespace
+
+from backend.forensics.integration import (
+    adapt_question_bank,
+    adapt_paper_registry,
+    build_forensic_engines,
+)
+
+
+@pytest.fixture
+def integration_data():
+
+    questions = [
+
+        SimpleNamespace(
+
+            question_id="Q001",
+
+            topic_id="TOPIC_01",
+
+            setter_id="SETTER_01",
+
+            text=(
+                "Explain how green plants convert "
+                "sunlight into chemical energy."
+            ),
+
+            options=("A", "B", "C", "D"),
+
+            correct_option=0,
+
+            difficulty=0.5,
+
+            marks=1
+        ),
+
+        SimpleNamespace(
+
+            question_id="Q002",
+
+            topic_id="TOPIC_02",
+
+            setter_id="SETTER_02",
+
+            text=(
+                "Calculate the gravitational force "
+                "between two celestial bodies."
+            ),
+
+            options=("A", "B", "C", "D"),
+
+            correct_option=1,
+
+            difficulty=0.8,
+
+            marks=1
+        )
+    ]
+
+    variants = [
+
+        SimpleNamespace(
+
+            paper_id="P001",
+
+            base_id="BASE_01",
+
+            version=1,
+
+            questions=[questions[0]]
+        ),
+
+        SimpleNamespace(
+
+            paper_id="P002",
+
+            base_id="BASE_02",
+
+            version=2,
+
+            questions=[questions[1]]
+        )
+    ]
+
+    return questions, variants
+
+
+def test_integration_question_adapter(
+    integration_data
+):
+
+    questions, variants = integration_data
+
+    adapted = adapt_question_bank(
+        questions
+    )
+
+    assert len(adapted) == 2
+
+    assert adapted[0].question_id == "Q001"
+
+    assert adapted[0].setter_id == "SETTER_01"
+
+    assert "correct_option" not in (
+        adapted[0].model_dump()
+    )
+
+    assert "options" not in (
+        adapted[0].model_dump()
+    )
+
+
+def test_integration_paper_adapter(
+    integration_data
+):
+
+    questions, variants = integration_data
+
+    adapted = adapt_paper_registry(
+        variants
+    )
+
+    assert len(adapted) == 2
+
+    assert adapted[0].paper_id == "P001"
+
+    assert adapted[0].base_family_id == (
+        "BASE_01"
+    )
+
+    assert adapted[0].question_ids == [
+        "Q001"
+    ]
+
+
+def test_integration_build_engines(
+    integration_data
+):
+
+    questions, variants = integration_data
+
+    engines = build_forensic_engines(
+
+        questions,
+
+        variants
+    )
+
+    assert isinstance(
+        engines.leak_detector,
+        LeakDetector
+    )
+
+    assert isinstance(
+        engines.ambiguity_engine,
+        AmbiguityEngine
+    )
+
+    assert isinstance(
+        engines.blast_radius,
+        BlastRadiusEngine
+    )
+
+    assert engines.paper_versions == {
+
+        "P001": 1,
+
+        "P002": 2
+    }
+
+
+def test_integration_complete_pipeline(
+    integration_data
+):
+
+    questions, variants = integration_data
+
+    engines = build_forensic_engines(
+
+        questions,
+
+        variants
+    )
+
+    submitted = [
+
+        questions[0].text
+
+        for _ in range(20)
+    ]
+
+    leak = engines.leak_detector.analyze_leak(
+        submitted
+    )
+
+    attribution = engines.ambiguity_engine.analyze(
+        leak
+    )
+
+    exposure = engines.blast_radius.analyze(
+        leak
+    )
+
+    assert leak.matched_count == 20
+
+    assert leak.matched_question_ids == [
+        "Q001"
+    ]
+
+    assert attribution.verdict == (
+        "INCONCLUSIVE"
+    )
+
+    assert attribution.unique_matched_questions == 1
+
+    assert exposure.affected_papers == 1
+
+    assert exposure.phoenix_question_ids == []
+
+
+def test_integration_duplicate_paper(
+    integration_data
+):
+
+    questions, variants = integration_data
+
+    with pytest.raises(ValueError):
+
+        build_forensic_engines(
+
+            questions,
+
+            variants + [variants[0]]
+        )
+
+
+def test_integration_unknown_question(
+    integration_data
+):
+
+    questions, variants = integration_data
+
+    variants[0].questions = [
+
+        SimpleNamespace(
+            question_id="UNKNOWN_QUESTION"
+        )
+    ]
+
+    with pytest.raises(ValueError):
+
+        build_forensic_engines(
+
+            questions,
+
+            variants
+        )
+
+
+def test_integration_invalid_version(
+    integration_data
+):
+
+    questions, variants = integration_data
+
+    variants[0].version = 0
+
+    with pytest.raises(ValueError):
+
+        build_forensic_engines(
+
+            questions,
+
+            variants
+        )
+
+
+def test_integration_duplicate_question(
+    integration_data
+):
+
+    questions, variants = integration_data
+
+    with pytest.raises(ValueError):
+
+        build_forensic_engines(
+
+            questions + [questions[0]],
+
+            variants
+        )
+
+
+def test_integration_empty_inputs(
+    integration_data
+):
+
+    questions, variants = integration_data
+
+    with pytest.raises(ValueError):
+
+        build_forensic_engines(
+            [],
+            variants
+        )
+
+    with pytest.raises(ValueError):
+
+        build_forensic_engines(
+            questions,
+            []
+        )
