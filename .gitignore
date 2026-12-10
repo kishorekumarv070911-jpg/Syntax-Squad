@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Python
 __pycache__/
 *.py[cod]
@@ -17,10 +18,23 @@ dist/
 .vite/
 
 # Environment variables
+=======
+# Python cache
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+
+# Sensitive configuration
+>>>>>>> origin/feature/secure-release
 .env
 .env.*
 !.env.example
 
+<<<<<<< HEAD
 # Databases
 *.db
 *.sqlite
@@ -61,3 +75,14 @@ tmp/
 .DS_Store
 Thumbs.db
 desktop.ini
+=======
+# Local databases
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Log files
+*.log
+>>>>>>> origin/feature/secure-release
