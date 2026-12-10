@@ -201,3 +201,57 @@ Execution time: 1.30 seconds
 
 Implement Ghost Bait using isolated synthetic decoy
 resources in the authorized local demonstration.
+
+## Milestone 3 - Ghost Bait Canary Tripwire
+
+Date: 10 December 2026
+Status: Local simulation implemented and tested
+
+### Completed functionality
+
+- Registry of three isolated synthetic decoy resources.
+- Simulated unauthorized interaction detection.
+- CANARY_TRIGGERED security event generation.
+- Automatic HIGH risk alert classification.
+- Persistent canary alerts through Ghost Sentinel.
+- Authorized interaction handling.
+- Unknown decoy resource rejection.
+
+### Files created or modified
+
+- backend/monitoring/canary.py
+- tests/test_forensics.py
+- docs/student3-progress.md
+
+### Actual automated test results
+
+Total tests: 31
+Passed: 31
+Failed: 0
+Execution time: 1.38 seconds
+
+### Previous verified GitHub commit
+
+499f298
+
+### Current limitations
+
+- Canary interactions are explicitly simulated.
+- No external surveillance or file monitoring.
+- No genuine examination data in decoy resources.
+- Authenticated API integration is pending.
+- Simulated authorization must not replace actual
+  backend authorization.
+- High-risk alerts are not proof of individual guilt.
+
+### Estimated overall progress
+
+40% completed.
+60% remaining.
+
+### Next development step
+
+Implement AI Leak Detective using character n-gram
+TF-IDF and RapidFuzz text similarity.
+
+Coordinate question bank format with Student 1.

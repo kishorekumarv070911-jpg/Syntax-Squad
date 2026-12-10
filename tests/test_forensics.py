@@ -516,3 +516,129 @@ def test_sentinel_reject_duplicate_event(tmp_path):
 
     assert service.store.count_events() == 1
     assert len(service.list_alerts()) == 1
+
+
+from backend.monitoring.canary import CanaryService
+
+
+def test_canary_decoy_registry(tmp_path):
+
+    sentinel = SentinelService(
+        tmp_path / "security.db"
+    )
+
+    canary = CanaryService(sentinel)
+
+    decoys = canary.list_decoys()
+
+    assert len(decoys) == 3
+
+    assert len({
+        decoy.resource_id
+        for decoy in decoys
+    }) == 3
+
+
+def test_canary_unauthorized_interaction(tmp_path):
+
+    sentinel = SentinelService(
+        tmp_path / "security.db"
+    )
+
+    canary = CanaryService(sentinel)
+
+    alert = canary.simulate_interaction(
+        resource_id="DEMO_DECOY_001",
+        actor_id="DEMO_USER_001",
+        actor_role="CENTRE",
+        simulated_authorized=False,
+        centre_id="CENTRE_001"
+    )
+
+    assert alert is not None
+
+    assert alert.risk_level == RiskLevel.HIGH
+
+    assert alert.event_type == (
+        EventType.CANARY_TRIGGERED
+    )
+
+    assert alert.status == (
+        InvestigationStatus.OPEN
+    )
+
+    assert sentinel.store.count_events() == 1
+
+
+def test_canary_authorized_interaction(tmp_path):
+
+    sentinel = SentinelService(
+        tmp_path / "security.db"
+    )
+
+    canary = CanaryService(sentinel)
+
+    alert = canary.simulate_interaction(
+        resource_id="DEMO_DECOY_001",
+        actor_id="DEMO_ADMIN",
+        actor_role="ADMIN",
+        simulated_authorized=True
+    )
+
+    assert alert is None
+
+    assert sentinel.store.count_events() == 0
+
+    assert len(sentinel.list_alerts()) == 0
+
+
+def test_canary_reject_unknown_resource(tmp_path):
+
+    sentinel = SentinelService(
+        tmp_path / "security.db"
+    )
+
+    canary = CanaryService(sentinel)
+
+    with pytest.raises(ValueError):
+
+        canary.simulate_interaction(
+            resource_id="INVALID_DECOY",
+            actor_id="DEMO_USER_001",
+            actor_role="CENTRE",
+            simulated_authorized=False
+        )
+
+    assert sentinel.store.count_events() == 0
+
+
+def test_canary_alert_persistence(tmp_path):
+
+    db_path = tmp_path / "security.db"
+
+    sentinel = SentinelService(db_path)
+
+    canary = CanaryService(sentinel)
+
+    alert = canary.simulate_interaction(
+        resource_id="DEMO_DECOY_002",
+        actor_id="DEMO_USER_002",
+        actor_role="CENTRE",
+        simulated_authorized=False
+    )
+
+    reopened = SentinelService(db_path)
+
+    saved_alert = reopened.get_alert(
+        alert.alert_id
+    )
+
+    assert saved_alert == alert
+
+    event = reopened.store.get_event(
+        alert.event_id
+    )
+
+    assert event.resource_id == "DEMO_DECOY_002"
+
+    assert reopened.get_summary()["HIGH"] == 1
