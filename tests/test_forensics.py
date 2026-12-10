@@ -1904,3 +1904,395 @@ def test_witness_extend_checkpoint(
     assert result.verified_records == 4
 
     assert result.unverified_tail == 0
+
+
+
+from datetime import datetime, timedelta, timezone
+
+from backend.audit.time_machine import TimeMachine
+
+from backend.monitoring.event_schema import (
+    EventType,
+    RiskLevel,
+)
+
+
+@pytest.fixture
+def timeline_environment(tmp_path):
+
+    db_path = tmp_path / "timeline_test.db"
+
+    sentinel = SentinelService(db_path)
+
+    base_time = datetime(
+        2026, 12, 10,
+        9, 0, 0,
+        tzinfo=timezone.utc
+    )
+
+    for index in range(5):
+
+        event = make_failed_login().model_copy(
+
+            update={
+
+                "timestamp": (
+                    base_time
+                    + timedelta(minutes=index)
+                ),
+
+                "actor_id": "ACTOR_A",
+
+                "centre_id": "CENTRE_001"
+            }
+        )
+
+        sentinel.record_event(event)
+
+    machine = TimeMachine(db_path)
+
+    key = Ed25519PrivateKey.generate()
+
+    return sentinel, machine, key, base_time
+
+
+def test_time_machine_complete_timeline(
+    timeline_environment
+):
+
+    sentinel, machine, key, base = (
+        timeline_environment
+    )
+
+    report = machine.reconstruct()
+
+    assert report.total_database_events == 5
+
+    assert report.selected_events == 5
+
+    assert report.first_event_at == base
+
+    assert report.last_event_at == (
+        base + timedelta(minutes=4)
+    )
+
+    assert report.duration_seconds == 240.0
+
+    assert report.audit_status == "NOT_CHECKED"
+
+    assert report.unverified_events == 5
+
+
+def test_time_machine_chronological_sorting(
+    timeline_environment
+):
+
+    sentinel, machine, key, base = (
+        timeline_environment
+    )
+
+    earlier = make_failed_login().model_copy(
+
+        update={
+
+            "timestamp": (
+                base - timedelta(minutes=1)
+            ),
+
+            "actor_id": "ACTOR_B"
+        }
+    )
+
+    sentinel.record_event(earlier)
+
+    report = machine.reconstruct()
+
+    timestamps = [
+
+        entry.timestamp
+
+        for entry in report.timeline
+    ]
+
+    assert timestamps == sorted(timestamps)
+
+    assert report.timeline[0].actor_id == (
+        "ACTOR_B"
+    )
+
+    assert report.selected_events == 6
+
+
+def test_time_machine_actor_filter(
+    timeline_environment
+):
+
+    sentinel, machine, key, base = (
+        timeline_environment
+    )
+
+    sentinel.record_event(
+
+        make_failed_login().model_copy(
+
+            update={"actor_id": "ACTOR_B"}
+        )
+    )
+
+    report = machine.reconstruct(
+
+        actor_id="ACTOR_A"
+    )
+
+    assert report.total_database_events == 6
+
+    assert report.selected_events == 5
+
+    assert all(
+
+        entry.actor_id == "ACTOR_A"
+
+        for entry in report.timeline
+    )
+
+
+def test_time_machine_centre_filter(
+    timeline_environment
+):
+
+    sentinel, machine, key, base = (
+        timeline_environment
+    )
+
+    report = machine.reconstruct(
+
+        centre_id="CENTRE_001"
+    )
+
+    assert report.selected_events == 5
+
+    empty = machine.reconstruct(
+
+        centre_id="CENTRE_UNKNOWN"
+    )
+
+    assert empty.selected_events == 0
+
+
+def test_time_machine_time_range(
+    timeline_environment
+):
+
+    sentinel, machine, key, base = (
+        timeline_environment
+    )
+
+    report = machine.reconstruct(
+
+        start_time=base + timedelta(minutes=1),
+
+        end_time=base + timedelta(minutes=3),
+
+        event_type=EventType.LOGIN_FAILED
+    )
+
+    assert report.selected_events == 3
+
+    assert report.duration_seconds == 120.0
+
+
+def test_time_machine_risk_escalation(
+    timeline_environment
+):
+
+    sentinel, machine, key, base = (
+        timeline_environment
+    )
+
+    report = machine.reconstruct()
+
+    assert report.low_risk_count == 2
+
+    assert report.medium_risk_count == 2
+
+    assert report.high_risk_count == 1
+
+    assert report.timeline[-1].risk_level == (
+        RiskLevel.HIGH
+    )
+
+    filtered = machine.reconstruct(
+
+        start_time=base + timedelta(minutes=4)
+    )
+
+    assert filtered.selected_events == 1
+
+    assert filtered.high_risk_count == 1
+
+
+def test_time_machine_verified_timeline(
+    timeline_environment
+):
+
+    sentinel, machine, key, base = (
+        timeline_environment
+    )
+
+    checkpoint = machine.witness.create_checkpoint(
+        key
+    )
+
+    report = machine.reconstruct(
+
+        checkpoint=checkpoint,
+
+        public_key=key.public_key()
+    )
+
+    assert report.audit_status == "VERIFIED"
+
+    assert report.verified_events == 5
+
+    assert report.unverified_events == 0
+
+    assert all(
+
+        entry.integrity_status == "VERIFIED"
+
+        for entry in report.timeline
+    )
+
+
+def test_time_machine_unverified_tail(
+    timeline_environment
+):
+
+    sentinel, machine, key, base = (
+        timeline_environment
+    )
+
+    checkpoint = machine.witness.create_checkpoint(
+        key
+    )
+
+    sentinel.record_event(
+
+        make_failed_login().model_copy(
+
+            update={
+
+                "timestamp": (
+                    base + timedelta(minutes=5)
+                )
+            }
+        )
+    )
+
+    report = machine.reconstruct(
+
+        checkpoint=checkpoint,
+
+        public_key=key.public_key()
+    )
+
+    assert report.audit_status == "VERIFIED_PREFIX"
+
+    assert report.verified_events == 5
+
+    assert report.unverified_events == 1
+
+    assert report.timeline[-1].integrity_status == (
+        "UNVERIFIED"
+    )
+
+
+def test_time_machine_failed_verification(
+    timeline_environment
+):
+
+    sentinel, machine, key, base = (
+        timeline_environment
+    )
+
+    checkpoint = machine.witness.create_checkpoint(
+        key
+    )
+
+    unrelated_key = Ed25519PrivateKey.generate()
+
+    report = machine.reconstruct(
+
+        checkpoint=checkpoint,
+
+        public_key=unrelated_key.public_key()
+    )
+
+    assert report.audit_status == "INVALID_SIGNATURE"
+
+    assert report.verified_events == 0
+
+    assert report.unverified_events == 5
+
+    assert all(
+
+        entry.integrity_status == (
+            "VERIFICATION_FAILED"
+        )
+
+        for entry in report.timeline
+    )
+
+
+def test_time_machine_invalid_inputs(
+    timeline_environment
+):
+
+    sentinel, machine, key, base = (
+        timeline_environment
+    )
+
+    with pytest.raises(ValueError):
+
+        machine.reconstruct(
+
+            start_time=base + timedelta(minutes=5),
+
+            end_time=base
+        )
+
+    with pytest.raises(ValueError):
+
+        machine.reconstruct(
+
+            start_time=datetime(2026, 12, 10)
+        )
+
+    with pytest.raises(ValueError):
+
+        machine.reconstruct(
+
+            public_key=key.public_key()
+        )
+
+
+def test_time_machine_empty_database(tmp_path):
+
+    machine = TimeMachine(
+
+        tmp_path / "empty_timeline.db"
+    )
+
+    report = machine.reconstruct()
+
+    assert report.total_database_events == 0
+
+    assert report.selected_events == 0
+
+    assert report.timeline == []
+
+    assert report.duration_seconds == 0.0
+
+    assert report.first_event_at is None
+
+    assert report.last_event_at is None

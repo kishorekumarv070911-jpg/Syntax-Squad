@@ -527,3 +527,74 @@ b294af3
 Implement Time Machine for chronological incident
 reconstruction, event filtering and investigation
 timeline generation.
+
+## Milestone 8 - Ghost Time Machine
+
+Date: 10 December 2026
+Status: Core incident reconstruction implemented and tested
+
+### Completed functionality
+
+- Chronological security incident reconstruction.
+- Actor-based event filtering.
+- Examination centre filtering.
+- Event type filtering.
+- Time-range filtering.
+- Security risk level reconstruction.
+- Risk distribution calculation.
+- Incident duration calculation.
+- Cryptographically verified timeline entries.
+- Unverified record identification.
+- Failed checkpoint verification reporting.
+- Single-snapshot audit verification.
+- Invalid time filter rejection.
+- Empty database handling.
+
+### Files created or modified
+
+- backend/audit/time_machine.py
+- tests/test_forensics.py
+- docs/student3-progress.md
+
+### Actual automated test results
+
+Total tests: 83
+Passed: 83
+Failed: 0
+Execution time: 5.28 seconds
+
+### Previous verified GitHub commit
+
+f35200b
+
+### Assigned core features completed
+
+15. Ghost Sentinel
+16. Ghost Bait
+17. AI Leak Detective
+18. Ghost Ambiguity Engine
+19. Leak Blast Radius
+20. Ghost Witness and Time Machine
+
+### Current limitations
+
+- Recorded timestamps are not independently trusted.
+- Risk levels are reconstructed using current rules.
+- Temporal correlation does not establish guilt.
+- Independent checkpoint storage is pending.
+- Investigator authentication is pending.
+- Shared API integration is pending.
+- Full-scale forensic benchmarks are pending.
+- Investigation status changes are not audited yet.
+- Tests currently use synthetic data.
+
+### Estimated overall progress
+
+88% completed.
+12% remaining.
+
+### Next development step
+
+Implement FastAPI integration endpoints, validate
+the shared API contract, perform full-scale forensic
+benchmarks and prepare team handover documentation.
