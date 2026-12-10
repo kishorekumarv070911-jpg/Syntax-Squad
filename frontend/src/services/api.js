@@ -1,4 +1,4 @@
-const API_BASE = 'http://127.0.0.1:8000/api/v1'
+﻿const API_BASE = 'http://127.0.0.1:8000/api/v1'
 
 export class ApiError extends Error {
   constructor(message, status) {
@@ -34,7 +34,7 @@ export async function apiRequest(
     headers.Authorization = `Bearer ${token}`
   }
 
-  const response = await fetch(`${API_BASE}${endpoint}`, {
+  const response = await fetch((endpoint === "/health" || endpoint === "/specification") ? `/api/v1${endpoint}` : `${API_BASE}${endpoint}`, {
     method,
     headers,
     body: body === undefined
