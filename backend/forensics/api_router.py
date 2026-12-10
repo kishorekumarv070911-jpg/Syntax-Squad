@@ -58,7 +58,8 @@ def create_forensic_router(
     engines: ForensicEngines,
     time_machine: TimeMachine,
     authorize=deny_access,
-    checkpoint_provider=None
+    checkpoint_provider=None,
+    summary_path="/security/summary"
 ) -> APIRouter:
 
     def require_investigator(
@@ -92,7 +93,7 @@ def create_forensic_router(
     )
 
 
-    @router.get("/security/summary")
+    @router.get(summary_path)
     def security_summary():
 
         return sentinel.get_summary()
