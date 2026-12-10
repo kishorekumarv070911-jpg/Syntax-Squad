@@ -1,3 +1,5 @@
+import PhantomGenerationPage from './pages/Generation.jsx'
+import PhantomOperationsPage from './pages/Operations.jsx'
 import { useEffect, useState } from 'react'
 import Operations from "./pages/Operations";
 import Generation from './pages/Generation.jsx'
@@ -203,7 +205,7 @@ function StatCard({ title, value, subtitle, icon: Icon }) {
       </div>
 
       <h2 className="mt-4 text-3xl font-bold text-white">
-        {value ?? '—'}
+        {value ?? 'â€”'}
       </h2>
 
       <p className="mt-2 text-xs text-slate-500">
@@ -338,12 +340,12 @@ function CommandDashboard() {
 
   const timeline = [
     {
-      time: 'T − 6 HOURS',
+      time: 'T âˆ’ 6 HOURS',
       title: 'Generation & Encryption',
       description: 'Generate, validate and encrypt examination papers.',
     },
     {
-      time: 'T − 30 MINUTES',
+      time: 'T âˆ’ 30 MINUTES',
       title: 'Blind Assignment',
       description: 'Prepare verifiable centre assignments.',
     },
@@ -644,7 +646,7 @@ function CommandDashboard() {
         <SectionCard title="Examination Release Timeline">
 
           <p className="mb-5 text-xs text-amber-400">
-            Planned schedule — simulated clock not integrated
+            Planned schedule â€” simulated clock not integrated
           </p>
 
           <div className="space-y-5">
@@ -797,6 +799,15 @@ function DashboardLayout() {
         <main className="p-4 sm:p-6 lg:p-8">
 
        <Routes>
+{/* PHANTOM_FINAL_ROUTES */}
+<Route path="/generation" element={<PhantomGenerationPage />} />
+<Route path="/paper-generation" element={<PhantomGenerationPage />} />
+<Route path="/audit" element={<PhantomOperationsPage />} />
+<Route path="/forensics" element={<PhantomOperationsPage />} />
+<Route path="/monitoring" element={<PhantomOperationsPage />} />
+<Route path="/operations" element={<PhantomOperationsPage />} />
+<Route path="/phoenix" element={<PhantomOperationsPage />} />
+
 
   <Route
     path="/"
