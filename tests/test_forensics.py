@@ -2611,3 +2611,369 @@ def test_integration_empty_inputs(
             questions,
             []
         )
+
+
+
+from fastapi import FastAPI
+
+from fastapi.testclient import TestClient
+
+from backend.forensics.api_router import (
+    create_forensic_router,
+)
+
+
+@pytest.fixture
+def api_environment(
+    tmp_path,
+    integration_data
+):
+
+    questions, variants = integration_data
+
+    db_path = tmp_path / "api_test.db"
+
+    sentinel = SentinelService(db_path)
+
+    sentinel.record_event(
+        make_failed_login()
+    )
+
+    engines = build_forensic_engines(
+
+        questions,
+
+        variants
+    )
+
+    machine = TimeMachine(db_path)
+
+    return sentinel, engines, machine, questions
+
+
+def make_api_client(
+    environment,
+    authorize=None,
+    checkpoint_provider=None
+):
+
+    sentinel, engines, machine, questions = (
+        environment
+    )
+
+    app = FastAPI()
+
+    kwargs = {
+
+        "sentinel": sentinel,
+
+        "engines": engines,
+
+        "time_machine": machine,
+
+        "checkpoint_provider": (
+            checkpoint_provider
+        )
+    }
+
+    if authorize is not None:
+
+        kwargs["authorize"] = authorize
+
+    app.include_router(
+
+        create_forensic_router(**kwargs)
+    )
+
+    return TestClient(app)
+
+
+@pytest.mark.parametrize(
+    "method,path",
+    [
+
+        ("GET", "/api/security/summary"),
+
+        ("GET", "/api/security/alerts"),
+
+        ("POST", "/api/forensics/analyze"),
+
+        ("GET", "/api/audit/timeline"),
+
+        ("GET", "/api/audit/verify")
+    ]
+)
+def test_api_denied_by_default(
+    api_environment,
+    method,
+    path
+):
+
+    with make_api_client(
+        api_environment
+    ) as client:
+
+        response = client.request(
+            method,
+            path
+        )
+
+        assert response.status_code == 403
+
+
+def test_api_reject_invalid_authorization(
+    api_environment
+):
+
+    with make_api_client(
+
+        api_environment,
+
+        authorize=lambda: "investigator"
+
+    ) as client:
+
+        response = client.get(
+            "/api/security/summary"
+        )
+
+        assert response.status_code == 403
+
+
+def test_api_security_dashboard(
+    api_environment
+):
+
+    sentinel, engines, machine, questions = (
+        api_environment
+    )
+
+    # Test-only authorization dependency.
+
+    with make_api_client(
+
+        api_environment,
+
+        authorize=lambda: True
+
+    ) as client:
+
+        summary = client.get(
+            "/api/security/summary"
+        )
+
+        assert summary.status_code == 200
+
+        assert summary.json() == (
+            sentinel.get_summary()
+        )
+
+        assert summary.headers[
+            "cache-control"
+        ] == "no-store"
+
+        alerts = client.get(
+            "/api/security/alerts"
+        )
+
+        assert alerts.status_code == 200
+
+        assert len(alerts.json()) == 1
+
+
+def test_api_complete_forensic_analysis(
+    api_environment
+):
+
+    sentinel, engines, machine, questions = (
+        api_environment
+    )
+
+    with make_api_client(
+
+        api_environment,
+
+        authorize=lambda: True
+
+    ) as client:
+
+        response = client.post(
+
+            "/api/forensics/analyze",
+
+            json={
+
+                "submitted_questions": [
+
+                    questions[0].text
+
+                    for _ in range(20)
+                ]
+            }
+        )
+
+        assert response.status_code == 200
+
+        data = response.json()
+
+        assert data["leak_analysis"][
+            "matched_count"
+        ] == 20
+
+        assert data["attribution"][
+            "verdict"
+        ] == "INCONCLUSIVE"
+
+        assert data["blast_radius"][
+            "affected_papers"
+        ] == 1
+
+        assert data["blast_radius"][
+            "phoenix_question_ids"
+        ] == []
+
+        assert data["recovery_authorized"] is False
+
+        assert "original_text" not in response.text
+
+        assert "correct_option" not in response.text
+
+        assert questions[0].text not in response.text
+
+
+def test_api_reject_invalid_leak(
+    api_environment
+):
+
+    with make_api_client(
+
+        api_environment,
+
+        authorize=lambda: True
+
+    ) as client:
+
+        response = client.post(
+
+            "/api/forensics/analyze",
+
+            json={
+
+                "submitted_questions": [
+                    "Synthetic test question"
+                ]
+            }
+        )
+
+        assert response.status_code == 422
+
+        response = client.post(
+
+            "/api/forensics/analyze",
+
+            json={
+
+                "submitted_questions": [
+                    "   "
+                ] * 20
+            }
+        )
+
+        assert response.status_code == 422
+
+
+def test_api_timeline(
+    api_environment
+):
+
+    with make_api_client(
+
+        api_environment,
+
+        authorize=lambda: True
+
+    ) as client:
+
+        response = client.get(
+            "/api/audit/timeline"
+        )
+
+        assert response.status_code == 200
+
+        data = response.json()
+
+        assert data["selected_events"] == 1
+
+        assert data["audit_status"] == (
+            "NOT_CHECKED"
+        )
+
+
+def test_api_missing_checkpoint(
+    api_environment
+):
+
+    with make_api_client(
+
+        api_environment,
+
+        authorize=lambda: True
+
+    ) as client:
+
+        response = client.get(
+            "/api/audit/verify"
+        )
+
+        assert response.status_code == 503
+
+
+def test_api_trusted_checkpoint(
+    api_environment
+):
+
+    sentinel, engines, machine, questions = (
+        api_environment
+    )
+
+    key = Ed25519PrivateKey.generate()
+
+    checkpoint = machine.witness.create_checkpoint(
+        key
+    )
+
+    def trusted_checkpoint():
+
+        return checkpoint, key.public_key()
+
+    with make_api_client(
+
+        api_environment,
+
+        authorize=lambda: True,
+
+        checkpoint_provider=trusted_checkpoint
+
+    ) as client:
+
+        response = client.get(
+            "/api/audit/verify"
+        )
+
+        assert response.status_code == 200
+
+        assert response.json()["valid"] is True
+
+        assert response.json()["status"] == (
+            "VERIFIED"
+        )
+
+        timeline = client.get(
+            "/api/audit/timeline"
+        )
+
+        assert timeline.status_code == 200
+
+        assert timeline.json()[
+            "verified_events"
+        ] == 1

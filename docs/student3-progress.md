@@ -660,3 +660,82 @@ ce93bd5
 
 Implement protected FastAPI integration endpoints
 for the Ghost Command Centre dashboard.
+
+## Milestone 10 - FastAPI Integration Router
+
+Date: 10 December 2026
+Status: API router implemented and locally tested
+
+### Completed functionality
+
+- Reusable FastAPI integration router.
+- Default-deny investigator authorization.
+- Invalid authorization rejection.
+- Security summary endpoint.
+- Security alerts endpoint.
+- Combined forensic analysis endpoint.
+- Incident timeline endpoint.
+- Audit verification endpoint.
+- Submitted question validation.
+- Sensitive question text exclusion.
+- Answer key exclusion.
+- Cache-Control protection for successful responses.
+- Server-provided audit checkpoint verification.
+- Missing checkpoint handling.
+- Prevention of automatic recovery authorization.
+
+### Available API endpoints
+
+GET /api/security/summary
+GET /api/security/alerts
+POST /api/forensics/analyze
+GET /api/audit/timeline
+GET /api/audit/verify
+
+### Files created or modified
+
+- backend/forensics/api_router.py
+- tests/test_forensics.py
+- docs/student3-progress.md
+
+### Actual automated test results
+
+Total tests: 104
+Passed: 104
+Failed: 0
+Warnings: 1
+Execution time: 6.67 seconds
+
+### Warning
+
+StarletteDeprecationWarning concerning the HTTP
+testing client. No test failures were reported.
+
+### Previous verified GitHub commit
+
+be79420
+
+### Current limitations
+
+- Actual team authentication integration is pending.
+- Authorization dependencies used in tests are
+  strictly for automated testing.
+- Shared API contract compatibility is pending.
+- Independent checkpoint storage is pending.
+- Request rate limiting is pending.
+- Full-scale forensic benchmarks are pending.
+- Actual Student 1 generated data integration is pending.
+- Phoenix recovery authorization remains separate.
+
+### Estimated overall progress
+
+94% completed.
+6% remaining.
+
+### Next development step
+
+Perform full-scale forensic benchmarking using
+3000 synthetic questions and 500 examination papers.
+Measure matching accuracy, false positives,
+source attribution, exposure calculation and
+execution time.
