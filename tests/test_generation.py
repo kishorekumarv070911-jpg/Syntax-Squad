@@ -1972,6 +1972,168 @@ def test_phoenix_approval_tampered_paper(
 
 
 
+from backend.generation.forensic_adapter import (
+    build_forensic_snapshot
+)
+
+
+def test_forensic_snapshot_all_papers(variant_result):
+
+    _, _, _, papers = variant_result
+
+    key = Ed25519PrivateKey.generate()
+
+    registry = build_signed_registry(
+        papers,
+        "DEMO-EXAM",
+        key
+    )
+
+    snapshot = build_forensic_snapshot(
+        registry,
+        "DEMO-EXAM",
+        key.public_key()
+    )
+
+    assert snapshot["paper_count"] == 500
+
+    assert len(snapshot["papers"]) == 500
+
+    assert len(snapshot["paper_versions"]) == 500
+
+    for record in snapshot["papers"]:
+
+        assert set(record) == {
+            "paper_id",
+            "question_ids",
+            "base_family_id"
+        }
+
+        assert len(record["question_ids"]) == 90
+
+    assert snapshot["papers"][0]["paper_id"] == "P0001"
+
+    assert snapshot["papers"][-1]["paper_id"] == "P0500"
+
+    originals = {
+        external_paper_id(p.paper_id): p
+        for p in papers
+    }
+
+    for record in snapshot["papers"]:
+
+        original = originals[record["paper_id"]]
+
+        assert record["question_ids"] == [
+            q.question_id
+            for q in original.questions
+        ]
+
+        assert record["base_family_id"] == original.base_id
+
+        assert snapshot["paper_versions"][
+            record["paper_id"]
+        ] == original.version
+
+
+def test_forensic_snapshot_tampering(variant_result):
+
+    _, _, _, papers = variant_result
+
+    key = Ed25519PrivateKey.generate()
+
+    registry = build_signed_registry(
+        papers,
+        "DEMO-EXAM",
+        key
+    )
+
+    registry["papers"]["P001"]["payload"][
+        "record"
+    ]["question_ids"][0] = "Q9999"
+
+    with pytest.raises(InvalidSignature):
+
+        build_forensic_snapshot(
+            registry,
+            "DEMO-EXAM",
+            key.public_key()
+        )
+
+
+def test_forensic_snapshot_missing_paper(variant_result):
+
+    _, _, _, papers = variant_result
+
+    key = Ed25519PrivateKey.generate()
+
+    registry = build_signed_registry(
+        papers,
+        "DEMO-EXAM",
+        key
+    )
+
+    del registry["papers"]["P001"]
+
+    with pytest.raises(ValueError):
+
+        build_forensic_snapshot(
+            registry,
+            "DEMO-EXAM",
+            key.public_key()
+        )
+
+
+def test_forensic_snapshot_wrong_exam(variant_result):
+
+    _, _, _, papers = variant_result
+
+    key = Ed25519PrivateKey.generate()
+
+    registry = build_signed_registry(
+        papers,
+        "DEMO-EXAM",
+        key
+    )
+
+    with pytest.raises(ValueError):
+
+        build_forensic_snapshot(
+            registry,
+            "WRONG-EXAM",
+            key.public_key()
+        )
+
+
+def test_forensic_snapshot_swapped_identity(
+    variant_result
+):
+
+    _, _, _, papers = variant_result
+
+    key = Ed25519PrivateKey.generate()
+
+    registry = build_signed_registry(
+        papers,
+        "DEMO-EXAM",
+        key
+    )
+
+    registry["papers"]["P001"], registry["papers"]["P002"] = (
+        registry["papers"]["P002"],
+        registry["papers"]["P001"]
+    )
+
+    with pytest.raises(ValueError):
+
+        build_forensic_snapshot(
+            registry,
+            "DEMO-EXAM",
+            key.public_key()
+        )
+
+
+
 
 
 
