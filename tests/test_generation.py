@@ -246,3 +246,123 @@ def test_invalid_partition_rejected(bank, base_result):
             bad_reserve
         )
 
+from backend.generation.variants import (
+    generate_variants,
+    validate_variants,
+    signature,
+)
+
+
+@pytest.fixture(scope='module')
+def variant_result(bank, base_result):
+
+    bases, reserve = base_result
+
+    papers = generate_variants(
+        bank, bases, reserve
+    )
+
+    return bank, bases, reserve, papers
+
+
+def test_variant_count_and_uniqueness(
+    variant_result
+):
+
+    _, _, _, papers = variant_result
+
+    assert len(papers) == 500
+
+    assert len({
+        signature(p) for p in papers
+    }) == 500
+
+    assert len({
+        p.paper_id for p in papers
+    }) == 500
+
+
+def test_variant_constraints(variant_result):
+
+    _, _, _, papers = variant_result
+
+    for paper in papers:
+        validate_base_paper(paper)
+
+
+def test_variant_replacements(variant_result):
+
+    _, bases, reserve, papers = variant_result
+
+    base_map = {
+        p.paper_id: signature(p)
+        for p in bases
+    }
+
+    reserve_ids = {
+        q.question_id for q in reserve
+    }
+
+    for paper in papers:
+
+        added = (
+            signature(paper)
+            - base_map[paper.base_id]
+        )
+
+        removed = (
+            base_map[paper.base_id]
+            - signature(paper)
+        )
+
+        assert 12 <= len(added) == len(removed) <= 15
+
+        assert added <= reserve_ids
+
+
+def test_variant_family_distribution(
+    variant_result
+):
+
+    _, _, _, papers = variant_result
+
+    assert sorted(
+        Counter(
+            p.base_id for p in papers
+        ).values()
+    ) == [33] * 10 + [34] * 5
+
+
+def test_duplicate_variant_rejected(
+    variant_result
+):
+
+    bank, bases, reserve, papers = variant_result
+
+    bad = [*papers]
+
+    bad[15] = replace(
+        papers[0],
+        paper_id=papers[15].paper_id
+    )
+
+    with pytest.raises(
+        ValueError,
+        match='Duplicate paper'
+    ):
+
+        validate_variants(
+            bank, bases, reserve, bad
+        )
+
+
+def test_variant_reproducibility(
+    variant_result
+):
+
+    bank, bases, reserve, papers = variant_result
+
+    assert generate_variants(
+        bank, bases, reserve
+    ) == papers
+
