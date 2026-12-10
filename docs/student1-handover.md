@@ -154,3 +154,69 @@ Pending shared responsibilities:
 - Secure release revision activation.
 - Previous release revocation.
 - Final combined application testing.
+
+## Generation Dashboard API Integration
+
+### Actual Generation Benchmark
+
+- Total questions: 3,000
+- Total topics: 10
+- Questions per topic: 300
+- Total setters: 40
+- Questions per setter: 75
+- Base papers: 15
+- Base questions: 1,350
+- Reserve questions: 1,650
+- Generated variants: 500
+- Unique variants: 500
+- Questions per paper: 90
+- Valid papers: 500
+- Invalid papers: 0
+- Maximum setter contribution: 5 (allowed maximum: 6)
+- Question replacements per variant: 12–15
+- Generation execution time: 1.033038 seconds
+- Mathematical validation checks: 21/21 passed
+
+Benchmark uses synthetic data with fixed seeds. Execution time excludes encryption and distribution.
+
+### IRT Fairness Results
+
+| Ability | Expected Score | Score Spread |
+|---|---:|---:|
+| -1 | 31.043923 | 0.0 |
+| 0 | 45.000000 | 0.0 |
+| +1 | 58.956077 | 0.0 |
+
+Allowed maximum spread: 0.5 marks.
+
+Fairness validation: PASSED under the synthetic difficulty model.
+
+### Implemented API Endpoints
+
+| Method | Endpoint | Snapshot Key |
+|---|---|---|
+| GET | /api/v1/generation/status | status |
+| GET | /api/v1/generation/statistics | statistics |
+| GET | /api/v1/fairness/report | fairness |
+| GET | /api/v1/papers/validation | validation |
+
+### Integration Files
+
+- backend/generation/api_router.py
+- tests/test_generation_api.py
+
+### Security
+
+- Read-only aggregate dashboard endpoints.
+- Authorization dependency required.
+- No examination question text or answer keys exposed.
+- HTTP 503 returned when generation results are unavailable.
+- Shared identity service must be connected by Student 4.
+
+### Integration Responsibilities
+
+Student 4 must register the generation router in the central FastAPI application and provide the existing examination generation snapshot and shared authorization dependency.
+
+API tests use simulated authorization. Central application authorization and frontend connectivity require combined verification.
+
+Phoenix endpoints are outside this generation API milestone.
