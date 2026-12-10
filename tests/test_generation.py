@@ -1543,6 +1543,179 @@ def test_integration_failure_propagates(
     engine.seal_for_setup.assert_not_called()
 
 
+from copy import deepcopy
+
+from cryptography.exceptions import InvalidSignature
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey
+)
+
+from backend.generation.signed_dna import (
+    sign_paper_dna,
+    verify_signed_dna,
+    build_signed_registry
+)
+
+
+def test_signed_dna_roundtrip(variant_result):
+
+    _, _, _, papers = variant_result
+
+    key = Ed25519PrivateKey.generate()
+
+    signed = sign_paper_dna(
+        papers[0],
+        "DEMO-EXAM",
+        key
+    )
+
+    record = verify_signed_dna(
+        signed,
+        "DEMO-EXAM",
+        key.public_key()
+    )
+
+    assert record["paper_id"] == papers[0].paper_id
+    assert record["version"] == papers[0].version
+    assert len(record["question_ids"]) == 90
+
+
+def test_signed_registry_all_500(variant_result):
+
+    _, _, _, papers = variant_result
+
+    key = Ed25519PrivateKey.generate()
+
+    registry = build_signed_registry(
+        papers,
+        "DEMO-EXAM",
+        key
+    )
+
+    assert registry["paper_count"] == 500
+    assert len(registry["papers"]) == 500
+
+    signatures = set()
+
+    for pid, signed in registry["papers"].items():
+
+        record = verify_signed_dna(
+            signed,
+            "DEMO-EXAM",
+            key.public_key()
+        )
+
+        assert record["paper_id"] == pid
+
+        signatures.add(signed["signature"])
+
+    assert len(signatures) == 500
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("paper_id", "P999"),
+        ("version", 99),
+        ("question_ids", ["Q9999"])
+    ]
+)
+def test_signed_dna_tampering(
+    variant_result,
+    field,
+    value
+):
+
+    _, _, _, papers = variant_result
+
+    key = Ed25519PrivateKey.generate()
+
+    signed = sign_paper_dna(
+        papers[0],
+        "DEMO-EXAM",
+        key
+    )
+
+    tampered = deepcopy(signed)
+
+    tampered["payload"]["record"][field] = value
+
+    with pytest.raises(InvalidSignature):
+
+        verify_signed_dna(
+            tampered,
+            "DEMO-EXAM",
+            key.public_key()
+        )
+
+
+def test_signed_dna_wrong_key(variant_result):
+
+    _, _, _, papers = variant_result
+
+    key = Ed25519PrivateKey.generate()
+
+    wrong_key = Ed25519PrivateKey.generate()
+
+    signed = sign_paper_dna(
+        papers[0],
+        "DEMO-EXAM",
+        key
+    )
+
+    with pytest.raises(InvalidSignature):
+
+        verify_signed_dna(
+            signed,
+            "DEMO-EXAM",
+            wrong_key.public_key()
+        )
+
+
+def test_signed_dna_wrong_exam(variant_result):
+
+    _, _, _, papers = variant_result
+
+    key = Ed25519PrivateKey.generate()
+
+    signed = sign_paper_dna(
+        papers[0],
+        "DEMO-EXAM",
+        key
+    )
+
+    with pytest.raises(ValueError):
+
+        verify_signed_dna(
+            signed,
+            "WRONG-EXAM",
+            key.public_key()
+        )
+
+
+def test_signed_registry_duplicate_paper(
+    variant_result
+):
+
+    _, _, _, papers = variant_result
+
+    key = Ed25519PrivateKey.generate()
+
+    invalid_papers = list(papers)
+
+    invalid_papers[-1] = invalid_papers[0]
+
+    with pytest.raises(ValueError):
+
+        build_signed_registry(
+            invalid_papers,
+            "DEMO-EXAM",
+            key
+        )
+
+
+
 
 
 
