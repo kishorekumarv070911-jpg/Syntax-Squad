@@ -7,6 +7,7 @@ from fastapi import (
     HTTPException,
     Response
 )
+from fastapi import Request
 
 from fastapi.security import (
     HTTPBearer,
@@ -94,7 +95,11 @@ def build_security_router(
             ) from None
 
     @router.post("/auth/login")
-    def login(request: LoginRequest, response: Response):
+    def login(
+        request: LoginRequest,
+        response: Response,
+        http_request: Request
+    ):
 
         try:
 
@@ -110,6 +115,10 @@ def build_security_router(
                 status_code=401,
                 detail="Invalid credentials"
             ) from None
+        http_request.state.audit_actor = (
+            user.centre_id or user.username,
+            user.role.value
+        )
 
         response.headers["Cache-Control"] = "no-store"
 

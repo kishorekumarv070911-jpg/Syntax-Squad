@@ -7,6 +7,8 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import FastAPI
+from backend.security.audit_store import GhostAuditStore
+from backend.api.security_audit import install_security_audit
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey
@@ -203,6 +205,14 @@ def build_demo(release_seconds=180, clock=None):
             engine,
             manager
         )
+    )
+    audit_store = GhostAuditStore()
+
+    install_security_audit(
+        app,
+        identity,
+        engine,
+        audit_store
     )
 
     @app.get("/")
