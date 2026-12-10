@@ -31,7 +31,13 @@ class RiskEngine:
             if (
                 previous.actor_id == event.actor_id
                 and previous.event_type == event.event_type
-                and previous.outcome == EventOutcome.FAILED
+                and (
+                    previous.outcome == EventOutcome.FAILED
+                    or (
+                        event.event_type == EventType.LOGIN_FAILED
+                        and previous.outcome == EventOutcome.DENIED
+                    )
+                )
                 and window_start <= previous.timestamp
                 <= event.timestamp
             ):
