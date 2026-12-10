@@ -11,12 +11,13 @@ from fastapi.security import HTTPBearer
 from starlette.concurrency import run_in_threadpool
 
 from backend.security.authentication import Role
+from backend.api.event_bridge import forward_security_event
 
 
 logger = logging.getLogger(__name__)
 
 
-def install_security_audit(app, identity, engine, store):
+def install_security_audit(app, identity, engine, store, sentinel=None):
 
     monitored_routes = {
         "/api/auth/login": "LOGIN",
@@ -140,6 +141,25 @@ def install_security_audit(app, identity, engine, store):
                     content={
                         "detail": "Audit service unavailable"
                     }
+                )
+
+        if sentinel is not None:
+
+            try:
+
+                await run_in_threadpool(
+                    forward_security_event,
+                    sentinel,
+                    actor_id=actor_id,
+                    actor_role=actor_role,
+                    event_type=event_type,
+                    reason=reason
+                )
+
+            except (sqlite3.Error, ValueError):
+
+                logger.error(
+                    "Sentinel event forwarding failed"
                 )
 
         return response

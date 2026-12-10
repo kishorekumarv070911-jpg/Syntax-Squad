@@ -1,4 +1,14 @@
+import OwnershipPanel from "./OwnershipPanel.jsx";
+import PhoenixPage from "./PhoenixPage.jsx";
+import CentrePage from './CentrePage.jsx'
+import VaultPage from './VaultPage.jsx'
+import GenerationPage from './GenerationPage.jsx'
+import ForensicsPage from './ForensicsPage.jsx'
+import AuditPage from './AuditPage.jsx'
+import MonitoringPage from './MonitoringPage.jsx'
 import { useEffect, useState } from 'react'
+
+
 
 import {
   BrowserRouter,
@@ -40,6 +50,8 @@ import {
 import {
   getHealth,
   getSpecification,
+  login,
+  logout,
 } from './services/api.js'
 
 
@@ -163,7 +175,7 @@ function Sidebar() {
 
           <p className="mt-2 text-xs leading-relaxed text-slate-400">
             Synthetic examination data.
-            Security integration pending.
+            PHANTOM security modules integrated.
           </p>
 
         </div>
@@ -399,8 +411,7 @@ function CommandDashboard() {
         />
 
         <p className="text-sm text-amber-300">
-          Development prototype. Examination figures are
-          specification targets, not verified generation results.
+          Integrated security prototype. Live generation results are available in Paper Generation & IRT.
         </p>
 
       </div>
@@ -420,7 +431,7 @@ function CommandDashboard() {
         <StatCard
           title="Question Bank"
           value={spec?.total_questions?.toLocaleString()}
-          subtitle="Synthetic question target"
+          subtitle="Synthetic question bank specification"
           icon={Database}
         />
 
@@ -452,7 +463,7 @@ function CommandDashboard() {
         <SectionCard title="Centre Distribution">
 
           <p className="text-xs text-slate-500">
-            Specification targets
+            Configured centre distribution
           </p>
 
           {spec ? (
@@ -641,7 +652,7 @@ function CommandDashboard() {
         <SectionCard title="Examination Release Timeline">
 
           <p className="mb-5 text-xs text-amber-400">
-            Planned schedule — simulated clock not integrated
+            Protocol schedule - accelerated demo clock
           </p>
 
           <div className="space-y-5">
@@ -704,8 +715,8 @@ function CommandDashboard() {
                   {module}
                 </p>
 
-                <span className="rounded-full bg-amber-500/10 px-3 py-1 text-xs text-amber-400">
-                  Pending
+                <span className="rounded-full bg-cyan-500/10 px-3 py-1 text-xs text-cyan-400">
+                  Demo Available
                 </span>
 
               </div>
@@ -761,9 +772,128 @@ function PendingPage({ title }) {
 }
 
 
+
+// Ghost Identity authentication
+
+function SessionBar({ session, setSession }) {
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function handleLogin(event) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+
+    try {
+      const result = await login(username, password)
+
+      setSession({
+        token: result.access_token,
+        username: result.username,
+        role: result.role,
+        centreId: result.centre_id,
+      })
+
+      setUsername('')
+    } catch {
+      setError('Login failed. Check credentials and backend.')
+    } finally {
+      setPassword('')
+      setBusy(false)
+    }
+  }
+
+  async function handleLogout() {
+    setBusy(true)
+    setError('')
+
+    try {
+      await logout(session.token)
+    } catch {
+      setError('Server logout failed. Local session cleared.')
+    } finally {
+      setSession(null)
+      setBusy(false)
+    }
+  }
+
+  const inputClass =
+    'rounded-lg border border-slate-700 bg-[#080c14] px-3 py-2 text-sm text-white'
+
+  const buttonClass =
+    'rounded-lg bg-cyan-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50'
+
+  return (
+    <div className="space-y-2">
+      {session ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-sm text-emerald-400">
+            Authenticated: {session.username}
+          </span>
+
+          <span className="rounded-lg bg-cyan-500/10 px-3 py-2 text-xs uppercase text-cyan-400">
+            {session.role}
+          </span>
+
+          <button
+            onClick={handleLogout}
+            disabled={busy}
+            className={buttonClass}
+          >
+            Logout
+          </button>
+        </div>
+      ) : (
+        <form
+          onSubmit={handleLogin}
+          className="flex flex-wrap items-center gap-2"
+        >
+          <input
+            className={inputClass}
+            placeholder="Username"
+            aria-label="Username"
+            autoComplete="username"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            required
+          />
+
+          <input
+            className={inputClass}
+            type="password"
+            placeholder="Password"
+            aria-label="Password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+          />
+
+          <button
+            disabled={busy}
+            className={buttonClass}
+            type="submit"
+          >
+            {busy ? 'Authenticating...' : 'Authenticate'}
+          </button>
+        </form>
+      )}
+
+      {error && (
+        <p role="alert" className="text-xs text-red-400">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}
+
 // Common website layout
 
 function DashboardLayout() {
+  const [session, setSession] = useState(null)
 
   return (
     <div className="min-h-screen bg-[#080c14] text-slate-200">
@@ -784,9 +914,10 @@ function DashboardLayout() {
 
           </div>
 
-          <span className="rounded-full border border-amber-500/20 bg-amber-500/10 px-4 py-2 text-xs text-amber-400">
-            DEVELOPMENT MODE
-          </span>
+          <SessionBar
+            session={session}
+            setSession={setSession}
+          />
 
         </header>
 
@@ -805,7 +936,38 @@ function DashboardLayout() {
               <Route
                 key={item.path}
                 path={item.path}
-                element={<PendingPage title={item.name} />}
+                element={
+                  item.path === '/monitoring'
+                    ? <MonitoringPage
+                        key={session?.token ?? 'guest'}
+                        session={session}
+                      />
+                    : item.path === '/audit'
+                      ? <AuditPage
+                          key={session?.token ?? 'guest'}
+                          session={session}
+                        />
+                      : item.path === '/forensics'
+                      ? <ForensicsPage
+                          key={session?.token ?? 'guest'}
+                          session={session}
+                        />
+                      : item.path === '/generation'
+                      ? <GenerationPage />
+                      : item.path === '/vault'
+                      ? <><VaultPage
+                          key={session?.token ?? 'guest'}
+                          session={session}
+                        /><OwnershipPanel key={session?.token ?? 'guest'} session={session} /></>
+                      : item.path === '/centres'
+                      ? <CentrePage
+                          key={session?.token ?? 'guest'}
+                          session={session}
+                        />
+                      : item.path === '/phoenix'
+        ? <PhoenixPage session={session} />
+        : <PendingPage title={item.name} />
+                }
               />
 
             ))}

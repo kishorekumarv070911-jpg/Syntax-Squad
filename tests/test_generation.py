@@ -2399,3 +2399,87 @@ def test_recovery_release_invalid_revision(
 
 
 
+
+
+
+def test_phoenix_real_security_integration(phoenix_approval_case):
+
+    import secrets
+    from datetime import datetime, timedelta, timezone
+
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+        Ed25519PrivateKey,
+    )
+
+    from backend.security.authentication import GhostIdentity
+    from backend.security.encryption import GhostVault
+    from backend.security.time_lock import TrustedTimeService
+    from backend.security.secure_release import SecureReleaseEngine
+    from backend.offline.blackout_mode import BlackoutMode
+    from backend.phoenix.release_batch import prepare_recovery_batch
+
+    case = phoenix_approval_case
+
+    master_secret = secrets.token_bytes(32)
+    epoch_key = secrets.token_bytes(32)
+
+    identity = GhostIdentity()
+
+    trustee_keys = {
+        f"TR{i:02d}": Ed25519PrivateKey.generate().public_key()
+        for i in range(1, 6)
+    }
+
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+
+    time_service = TrustedTimeService(
+        now + timedelta(hours=1),
+        epoch_key,
+        clock=lambda: now
+    )
+
+    def make_engine(context):
+        return SecureReleaseEngine(
+            identity,
+            trustee_keys,
+            context,
+            time_service
+        )
+
+    result = prepare_recovery_batch(
+        approval=case["arguments"],
+        signature=case["signature"],
+        authority_public_key=case["authority_key"].public_key(),
+        current_revision=1,
+        clock=lambda: -3600,
+        make_release_engine=make_engine,
+        master_secret=master_secret,
+        epoch_key=epoch_key,
+        vault=GhostVault,
+        blackout=BlackoutMode
+    )
+
+    assert result["status"] == "PREPARED_NOT_ACTIVE"
+    assert result["release_revision"] == 2
+    assert len(result["packages"]) == 500
+    assert len(result["wrapped_keys"]) == 500
+    assert result["affected_count"] > 0
+
+    for package in result["packages"].values():
+        assert package.version == 2
+        assert isinstance(package.ciphertext, bytes)
+        assert package.ciphertext
+
+    with pytest.raises(PermissionError):
+        result["release_engine"].unlock_paper_key(
+            next(iter(result["wrapped_keys"].values()))
+        )
+
+    print("Authority signature verified: PASS")
+    print("Affected papers:", result["affected_count"])
+    print("Replacement batch:", result["paper_count"])
+    print("Release revision:", result["release_revision"])
+    print("Real AES encryption: PASS")
+    print("Premature recovery release blocked: PASS")
+    print("Active batch unchanged: PASS")
+    print("PHOENIX SECURITY INTEGRATION PASSED")

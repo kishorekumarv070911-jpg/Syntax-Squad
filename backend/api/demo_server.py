@@ -31,6 +31,15 @@ from backend.api.security_routes import build_security_router
 from backend.generation.question_bank import generate_question_bank
 from backend.generation.ghost_assembly import assemble_and_seal
 from backend.generation.integration import prepare_initial_batch
+from backend.generation.integration import external_paper_id
+from backend.forensics.team_bridge import build_team_forensic_engines
+from backend.forensics.team_bridge import make_investigator_authorizer
+from backend.forensics.api_router import create_forensic_router
+from backend.monitoring.sentinel import SentinelService
+from backend.audit.time_machine import TimeMachine
+from pathlib import Path
+from threading import Lock
+from fastapi import Depends, HTTPException, Response
 
 
 
@@ -89,7 +98,21 @@ def build_demo(release_seconds=180, clock=None, app=None):
 
     batch = {}
 
+    def load_forensic_bank():
+        questions = generate_question_bank(
+            seed=secrets.randbits(128)
+        )
+        batch["questions"] = questions
+        return questions
+
     def seal_generated_batch(papers):
+        batch["forensic_engines"] = build_team_forensic_engines(
+            batch.pop("questions"),
+            papers,
+            external_paper_id
+        )
+        print("Ghost Forensic Intelligence: INITIALIZED")
+
 
         release_at = (
             clock().replace(microsecond=0)
@@ -138,9 +161,7 @@ def build_demo(release_seconds=180, clock=None, app=None):
     assembly_metrics = assemble_and_seal(
         clock=lambda: -6 * 60 * 60,
         authorize=lambda: True,
-        load_bank=lambda: generate_question_bank(
-            seed=secrets.randbits(128)
-        ),
+        load_bank=load_forensic_bank,
         seal_batch=seal_generated_batch
     )
 
@@ -228,12 +249,94 @@ def build_demo(release_seconds=180, clock=None, app=None):
     )
     audit_store = GhostAuditStore()
 
+    # Isolated forensic database for this demonstration.
+    log_id = "GHOST-" + secrets.token_hex(8)
+
+    db_path = (
+        Path.home()
+        / ".ghost-paper-demo"
+        / f"{log_id}.db"
+    )
+
+    db_path.parent.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    sentinel = SentinelService(db_path)
+
+    time_machine = TimeMachine(
+        db_path,
+        log_id=log_id
+    )
+
+    witness = time_machine.witness
+
+    checkpoint_key = Ed25519PrivateKey.generate()
+
+    checkpoint = witness.create_checkpoint(
+        checkpoint_key
+    )
+
+    checkpoint_lock = Lock()
+
+    def checkpoint_provider():
+        with checkpoint_lock:
+            return checkpoint, checkpoint_key.public_key()
+
+    investigator = make_investigator_authorizer(
+        identity,
+        Role.AUDITOR
+    )
+
     install_security_audit(
         app,
         identity,
         engine,
-        audit_store
+        audit_store,
+        sentinel=sentinel
     )
+
+    app.include_router(
+        create_forensic_router(
+            sentinel=sentinel,
+            engines=batch["forensic_engines"],
+            time_machine=time_machine,
+            authorize=investigator,
+            checkpoint_provider=checkpoint_provider,
+            summary_path="/forensics/summary"
+        )
+    )
+
+    @app.post(
+        "/api/audit/checkpoint",
+        tags=["Ghost Witness"],
+        dependencies=[Depends(investigator)]
+    )
+    def create_audit_checkpoint(response: Response):
+        nonlocal checkpoint
+
+        response.headers["Cache-Control"] = "no-store"
+
+        with checkpoint_lock:
+            try:
+                checkpoint = witness.create_checkpoint(
+                    checkpoint_key,
+                    previous_checkpoint=checkpoint
+                )
+            except ValueError:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Previous checkpoint integrity failed.",
+                    headers={"Cache-Control": "no-store"}
+                ) from None
+
+            return checkpoint
+
+    print("Ghost Sentinel: INITIALIZED")
+    print("Ghost Witness: INITIALIZED")
+    print("Time Machine: INITIALIZED")
+    print("Forensic APIs: REGISTERED")
 
     @app.get(status_path)
     def system_status():
@@ -248,7 +351,21 @@ def build_demo(release_seconds=180, clock=None, app=None):
             "assigned_centres": assignment.get_status()[
                 "assigned_centres"
             ],
-            "scheduled_release": release_at.isoformat()
+            "scheduled_release": release_at.isoformat(),
+            "generation": {
+                "status": assembly_metrics["status"],
+                "paper_count": int(assembly_metrics["paper_count"]),
+                "question_count": len(
+                    batch["forensic_engines"].question_bank
+                ),
+                "fairness_passed": bool(
+                    assembly_metrics["fairness_passed"]
+                ),
+                "maximum_spread": float(
+                    assembly_metrics["maximum_spread"]
+                ),
+                "simulated_assembly": True
+            }
         }
 
     return app, credentials, release_at
