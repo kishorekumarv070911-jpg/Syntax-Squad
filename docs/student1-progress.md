@@ -199,5 +199,19 @@ Status: COMPLETED
 - Website integration.
 - Final handover.
 
+## Phase 7B - Security Integration Adapter
+
+- Implemented paper ID conversion.
+- Implemented JSON serialization.
+- Excluded answer keys from centre packages.
+- Implemented 500-paper encryption handoff.
+- Implemented wrapped key handoff.
+- Added five integration tests.
+
+Pending:
+- Actual Student 2 security integration.
+- Phoenix version integration.
+- FastAPI integration.
+- Website integration.
 
 

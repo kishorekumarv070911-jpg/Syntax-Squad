@@ -1343,6 +1343,207 @@ def test_secure_bank_invalid_input(
 
 
 
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+from backend.generation.integration import (
+    external_paper_id,
+    serialize_paper,
+    prepare_initial_batch,
+)
+
+
+def test_integration_id_conversion():
+
+    assert external_paper_id('P001') == 'P0001'
+
+    assert external_paper_id('P500') == 'P0500'
+
+    with pytest.raises(ValueError):
+        external_paper_id('P501')
+
+
+def test_integration_serialization(variant_result):
+
+    paper = variant_result[3][0]
+
+    data = json.loads(
+        serialize_paper(paper)
+    )
+
+    assert data['paper_id'] == 'P0001'
+
+    assert data['version'] == 1
+
+    assert len(data['questions']) == 90
+
+    for i, (item, q) in enumerate(
+        zip(data['questions'], paper.questions),
+        1
+    ):
+
+        assert item == {
+            'number': i,
+            'text': q.text,
+            'options': list(q.options),
+            'marks': 1
+        }
+
+
+def test_integration_batch(variant_result):
+
+    papers = variant_result[3]
+
+    vault = Mock()
+
+    vault.generate_key.side_effect = (
+        lambda: AESGCM.generate_key(
+            bit_length=256
+        )
+    )
+
+    blackout = Mock()
+
+    def prepare(
+        payload, pid, version, context, key
+    ):
+
+        assert json.loads(payload)['paper_id'] == pid
+
+        assert context == b'DEMO-EXAM'
+
+        assert len(key) == 32
+
+        return SimpleNamespace(
+            paper_id=pid,
+            version=version,
+            ciphertext=b'demo-ciphertext'
+        )
+
+    blackout.prepare_package.side_effect = prepare
+
+    engine = Mock()
+
+    engine.seal_for_setup.return_value = (
+        b'demo-wrapped-key'
+    )
+
+    master = AESGCM.generate_key(
+        bit_length=256
+    )
+
+    epoch = AESGCM.generate_key(
+        bit_length=256
+    )
+
+    packages, wrapped = prepare_initial_batch(
+        papers=papers,
+        context=b'DEMO-EXAM',
+        release_engine=engine,
+        master_secret=master,
+        epoch_key=epoch,
+        vault=vault,
+        blackout=blackout
+    )
+
+    assert set(packages) == set(wrapped) == {
+        f'P{i:04d}' for i in range(1, 501)
+    }
+
+    assert vault.generate_key.call_count == 500
+
+    assert blackout.prepare_package.call_count == 500
+
+    assert engine.seal_for_setup.call_count == 500
+
+    for prepare_call, seal_call in zip(
+        blackout.prepare_package.call_args_list,
+        engine.seal_for_setup.call_args_list
+    ):
+
+        assert seal_call.args == (
+            prepare_call.args[4],
+            master,
+            epoch
+        )
+
+
+def test_integration_reject_recovered_version(
+    variant_result
+):
+
+    papers = variant_result[3]
+
+    vault = Mock()
+
+    with pytest.raises(
+        ValueError,
+        match='initial paper version'
+    ):
+
+        prepare_initial_batch(
+            papers=[
+                replace(papers[0], version=2),
+                *papers[1:]
+            ],
+            context=b'DEMO-EXAM',
+            release_engine=Mock(),
+            master_secret=AESGCM.generate_key(
+                bit_length=256
+            ),
+            epoch_key=AESGCM.generate_key(
+                bit_length=256
+            ),
+            vault=vault,
+            blackout=Mock()
+        )
+
+    vault.generate_key.assert_not_called()
+
+
+def test_integration_failure_propagates(
+    variant_result
+):
+
+    vault = Mock()
+
+    vault.generate_key.side_effect = (
+        lambda: AESGCM.generate_key(
+            bit_length=256
+        )
+    )
+
+    blackout = Mock()
+
+    blackout.prepare_package.side_effect = (
+        RuntimeError('Vault unavailable')
+    )
+
+    engine = Mock()
+
+    with pytest.raises(
+        RuntimeError,
+        match='Vault unavailable'
+    ):
+
+        prepare_initial_batch(
+            papers=variant_result[3],
+            context=b'DEMO-EXAM',
+            release_engine=engine,
+            master_secret=AESGCM.generate_key(
+                bit_length=256
+            ),
+            epoch_key=AESGCM.generate_key(
+                bit_length=256
+            ),
+            vault=vault,
+            blackout=blackout
+        )
+
+    engine.seal_for_setup.assert_not_called()
+
+
+
 
 
 
