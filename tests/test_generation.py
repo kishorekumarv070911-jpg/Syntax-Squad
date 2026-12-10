@@ -2134,6 +2134,267 @@ def test_forensic_snapshot_swapped_identity(
 
 
 
+import json
+import secrets
+
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+from backend.phoenix.release_batch import (
+    prepare_recovery_batch
+)
+
+
+def recovery_batch_inputs(case):
+
+    vault = Mock()
+
+    vault.generate_key.side_effect = (
+        lambda: secrets.token_bytes(32)
+    )
+
+    blackout = Mock()
+
+    def prepare_package(
+        plaintext,
+        paper_id,
+        version,
+        context,
+        paper_key
+    ):
+
+        return SimpleNamespace(
+            paper_id=paper_id,
+            version=version,
+            ciphertext=b"mock-ciphertext"
+        )
+
+    blackout.prepare_package.side_effect = (
+        prepare_package
+    )
+
+    engine = Mock()
+
+    engine.seal_for_setup.return_value = (
+        b"mock-wrapped-key"
+    )
+
+    engine_factory = Mock(
+        return_value=engine
+    )
+
+    return {
+        "approval": dict(case["arguments"]),
+        "signature": case["signature"],
+        "authority_public_key": (
+            case["authority_key"].public_key()
+        ),
+        "current_revision": 1,
+        "clock": Mock(return_value=-3600),
+        "make_release_engine": engine_factory,
+        "master_secret": secrets.token_bytes(32),
+        "epoch_key": secrets.token_bytes(32),
+        "vault": vault,
+        "blackout": blackout
+    }
+
+
+def test_recovery_release_complete_batch(
+    phoenix_approval_case
+):
+
+    inputs = recovery_batch_inputs(
+        phoenix_approval_case
+    )
+
+    result = prepare_recovery_batch(**inputs)
+
+    assert result["status"] == "PREPARED_NOT_ACTIVE"
+
+    assert result["release_revision"] == 2
+
+    assert result["previous_revision"] == 1
+
+    assert result["paper_count"] == 500
+
+    assert len(result["packages"]) == 500
+
+    assert len(result["wrapped_keys"]) == 500
+
+    assert len(result["paper_versions"]) == 500
+
+    assert result["affected_count"] == (
+        phoenix_approval_case["manifest"][
+            "affected_count"
+        ]
+    )
+
+    assert inputs["vault"].generate_key.call_count == 500
+
+    assert (
+        inputs["blackout"].prepare_package.call_count
+        == 500
+    )
+
+    engine = result["release_engine"]
+
+    assert engine.seal_for_setup.call_count == 500
+
+    expected_versions = {
+        external_paper_id(p.paper_id): p.version
+        for p in inputs["approval"]["proposed_papers"]
+    }
+
+    assert result["paper_versions"] == expected_versions
+
+    for pid, package in result["packages"].items():
+
+        assert package.paper_id == pid
+
+        assert package.version == 2
+
+    for call in (
+        inputs["blackout"].prepare_package.call_args_list
+    ):
+
+        plaintext, pid, revision, context, key = (
+            call.args
+        )
+
+        payload = json.loads(plaintext)
+
+        assert payload["paper_id"] == pid
+
+        assert payload["version"] == 2
+
+        assert payload["paper_version"] == (
+            expected_versions[pid]
+        )
+
+        assert revision == 2
+
+        assert context == result["context"]
+
+        assert len(key) == 32
+
+        assert len(payload["questions"]) == 90
+
+        for question in payload["questions"]:
+
+            assert set(question) == {
+                "number",
+                "text",
+                "options",
+                "marks"
+            }
+
+
+def test_recovery_release_invalid_signature(
+    phoenix_approval_case
+):
+
+    inputs = recovery_batch_inputs(
+        phoenix_approval_case
+    )
+
+    signature = bytearray(inputs["signature"])
+
+    signature[0] ^= 1
+
+    inputs["signature"] = bytes(signature)
+
+    with pytest.raises(InvalidSignature):
+
+        prepare_recovery_batch(**inputs)
+
+    inputs["make_release_engine"].assert_not_called()
+
+    inputs["vault"].generate_key.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "invalid_time",
+    [-21601, -1800, 0]
+)
+def test_recovery_release_invalid_window(
+    phoenix_approval_case,
+    invalid_time
+):
+
+    inputs = recovery_batch_inputs(
+        phoenix_approval_case
+    )
+
+    inputs["clock"] = lambda: invalid_time
+
+    with pytest.raises(PermissionError):
+
+        prepare_recovery_batch(**inputs)
+
+    inputs["vault"].generate_key.assert_not_called()
+
+
+def test_recovery_release_window_recheck(
+    phoenix_approval_case
+):
+
+    inputs = recovery_batch_inputs(
+        phoenix_approval_case
+    )
+
+    inputs["clock"] = Mock(
+        side_effect=[-3600, -1800]
+    )
+
+    with pytest.raises(PermissionError):
+
+        prepare_recovery_batch(**inputs)
+
+    assert inputs["clock"].call_count == 2
+
+
+def test_recovery_release_encryption_failure(
+    phoenix_approval_case
+):
+
+    inputs = recovery_batch_inputs(
+        phoenix_approval_case
+    )
+
+    inputs["blackout"].prepare_package.side_effect = (
+        RuntimeError("Encryption service unavailable")
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Encryption service unavailable"
+    ):
+
+        prepare_recovery_batch(**inputs)
+
+    engine = inputs["make_release_engine"].return_value
+
+    engine.seal_for_setup.assert_not_called()
+
+
+def test_recovery_release_invalid_revision(
+    phoenix_approval_case
+):
+
+    inputs = recovery_batch_inputs(
+        phoenix_approval_case
+    )
+
+    inputs["current_revision"] = 0
+
+    with pytest.raises(ValueError):
+
+        prepare_recovery_batch(**inputs)
+
+    inputs["vault"].generate_key.assert_not_called()
+
+
+
 
 
 
