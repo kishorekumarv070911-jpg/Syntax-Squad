@@ -929,6 +929,278 @@ def test_phoenix_second_version(
 
     assert changed.version == 2
 
+from backend.generation import ghost_assembly as ga
+
+
+def test_assembly_premature():
+
+    def forbidden(*args):
+        pytest.fail(
+            'Bank or encryption accessed too early'
+        )
+
+    with pytest.raises(
+        PermissionError,
+        match='Premature'
+    ):
+
+        ga.assemble_and_seal(
+            clock=lambda: -21601,
+            authorize=lambda: True,
+            load_bank=forbidden,
+            seal_batch=forbidden
+        )
+
+
+def test_assembly_unauthorized():
+
+    def forbidden(*args):
+        pytest.fail('Unauthorized access')
+
+    with pytest.raises(
+        PermissionError,
+        match='not authorized'
+    ):
+
+        ga.assemble_and_seal(
+            clock=lambda: -21600,
+            authorize=lambda: False,
+            load_bank=forbidden,
+            seal_batch=forbidden
+        )
+
+
+def test_assembly_window_closed():
+
+    with pytest.raises(
+        PermissionError,
+        match='window closed'
+    ):
+
+        ga.check_assembly_access(
+            lambda: -1800,
+            lambda: True
+        )
+
+
+def test_assembly_handoff(monkeypatch):
+
+    papers = tuple(
+        f'P{i:03d}'
+        for i in range(1, 501)
+    )
+
+    monkeypatch.setattr(
+        ga,
+        'generate_base_papers',
+        lambda bank, seed: ('bases', 'reserve')
+    )
+
+    monkeypatch.setattr(
+        ga,
+        'generate_variants',
+        lambda bank, bases, reserve, seed: papers
+    )
+
+    monkeypatch.setattr(
+        ga,
+        'validate_fairness',
+        lambda collection: {
+            'passed': True,
+            'levels': [{'spread': 0.0}]
+        }
+    )
+
+    receipts = []
+
+    def demo_seal(collection):
+        receipts.append(len(collection))
+
+    result = ga.assemble_and_seal(
+        clock=lambda: -21600,
+        authorize=lambda: True,
+        load_bank=lambda: (),
+        seal_batch=demo_seal
+    )
+
+    assert receipts == [500]
+
+    assert result == {
+        'status': 'HANDOFF_COMPLETE',
+        'paper_count': 500,
+        'fairness_passed': True,
+        'maximum_spread': 0.0
+    }
+
+
+def test_assembly_clock_recheck(monkeypatch):
+
+    monkeypatch.setattr(
+        ga,
+        'generate_base_papers',
+        lambda bank, seed: ([], [])
+    )
+
+    monkeypatch.setattr(
+        ga,
+        'generate_variants',
+        lambda *args, **kwargs: []
+    )
+
+    monkeypatch.setattr(
+        ga,
+        'validate_fairness',
+        lambda papers: {
+            'passed': True,
+            'levels': [{'spread': 0.0}]
+        }
+    )
+
+    times = iter([-21600, -1800])
+
+    def forbidden(*args):
+        pytest.fail(
+            'Sealing called after assembly window'
+        )
+
+    with pytest.raises(
+        PermissionError,
+        match='window closed'
+    ):
+
+        ga.assemble_and_seal(
+            clock=lambda: next(times),
+            authorize=lambda: True,
+            load_bank=lambda: [],
+            seal_batch=forbidden
+        )
+
+
+def test_assembly_sealing_failure(monkeypatch):
+
+    monkeypatch.setattr(
+        ga,
+        'generate_base_papers',
+        lambda bank, seed: ([], [])
+    )
+
+    monkeypatch.setattr(
+        ga,
+        'generate_variants',
+        lambda *args, **kwargs: []
+    )
+
+    monkeypatch.setattr(
+        ga,
+        'validate_fairness',
+        lambda papers: {
+            'passed': True,
+            'levels': [{'spread': 0.0}]
+        }
+    )
+
+    def fail(*args):
+        raise RuntimeError('Vault unavailable')
+
+    with pytest.raises(
+        RuntimeError,
+        match='Vault unavailable'
+    ):
+
+        ga.assemble_and_seal(
+            clock=lambda: -21600,
+            authorize=lambda: True,
+            load_bank=lambda: [],
+            seal_batch=fail
+        )
+
+
+def test_assembly_validation_failure(
+    monkeypatch
+):
+
+    monkeypatch.setattr(
+        ga,
+        'generate_base_papers',
+        lambda bank, seed: ([], [])
+    )
+
+    monkeypatch.setattr(
+        ga,
+        'generate_variants',
+        lambda *args, **kwargs: []
+    )
+
+    def invalid(*args):
+        raise ValueError(
+            'IRT fairness threshold exceeded'
+        )
+
+    monkeypatch.setattr(
+        ga,
+        'validate_fairness',
+        invalid
+    )
+
+    def forbidden(*args):
+        pytest.fail(
+            'Invalid papers handed to vault'
+        )
+
+    with pytest.raises(
+        ValueError,
+        match='fairness threshold'
+    ):
+
+        ga.assemble_and_seal(
+            clock=lambda: -21600,
+            authorize=lambda: True,
+            load_bank=lambda: [],
+            seal_batch=forbidden
+        )
+
+
+def test_assembly_full_generation(
+    bank,
+    monkeypatch
+):
+
+    seeds = iter([2026, 2027])
+
+    monkeypatch.setattr(
+        ga,
+        'randbits',
+        lambda bits: next(seeds)
+    )
+
+    receipts = []
+
+    def demo_seal(papers):
+
+        assert len(papers) == 500
+
+        assert len({
+            signature(p) for p in papers
+        }) == 500
+
+        receipts.append(len(papers))
+
+    result = ga.assemble_and_seal(
+        clock=lambda: -21600,
+        authorize=lambda: True,
+        load_bank=lambda: bank,
+        seal_batch=demo_seal
+    )
+
+    assert receipts == [500]
+
+    assert result['paper_count'] == 500
+
+    assert result['fairness_passed']
+
+    assert result['maximum_spread'] <= 0.5
+
+
 
 
 
