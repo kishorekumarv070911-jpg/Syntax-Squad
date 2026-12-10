@@ -144,3 +144,60 @@ Execution time: 0.43 seconds
 ### Next development step
 
 Implement Ghost Sentinel risk classification engine.
+
+## Milestone 2 - Ghost Sentinel
+
+Date: 10 December 2026
+Status: Core service implemented and tested
+
+### Completed functionality
+
+- Explainable LOW, MEDIUM and HIGH risk classification.
+- Repeated authentication failure detection.
+- Repeated trustee approval failure detection.
+- Premature examination access alert classification.
+- Cross-centre access alert classification.
+- Automatic security alert generation.
+- Persistent SQLite alert storage.
+- Atomic event and alert transactions.
+- Risk-based alert filtering.
+- Investigation status management.
+- Dashboard summary statistics.
+- Duplicate event prevention.
+
+### Files created or modified
+
+- backend/monitoring/risk_engine.py
+- backend/monitoring/sentinel.py
+- tests/test_forensics.py
+- docs/student3-progress.md
+
+### Actual automated test results
+
+Total tests: 26
+Passed: 26
+Failed: 0
+Execution time: 1.30 seconds
+
+### Previous verified commit
+
+5c4ec50
+
+### Current limitations
+
+- Risk classification uses predefined demonstration rules.
+- Real-world detection accuracy has not been established.
+- Authenticated API integration is pending.
+- Investigation updates require authorization.
+- Tamper-evident audit integration is pending.
+- High-risk alerts do not establish individual guilt.
+
+### Estimated overall progress
+
+30% completed.
+70% remaining.
+
+### Next development step
+
+Implement Ghost Bait using isolated synthetic decoy
+resources in the authorized local demonstration.

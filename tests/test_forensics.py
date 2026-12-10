@@ -178,3 +178,341 @@ def test_reject_duplicate_event(tmp_path):
         store.add_event(event)
 
     assert store.count_events() == 1
+
+
+
+from datetime import datetime, timezone, timedelta
+
+from backend.monitoring.risk_engine import RiskEngine
+
+
+def make_failed_login(
+    actor="DEMO_USER_001",
+    timestamp=None
+):
+
+    return SecurityEvent(
+        event_type=EventType.LOGIN_FAILED,
+        actor_id=actor,
+        actor_role="CENTRE",
+        outcome=EventOutcome.FAILED,
+        timestamp=timestamp or datetime.now(timezone.utc)
+    )
+
+
+def test_low_risk_login():
+
+    engine = RiskEngine()
+
+    event = make_failed_login()
+
+    alert = engine.classify(event)
+
+    assert alert.risk_level == RiskLevel.LOW
+
+
+def test_medium_risk_repeated_failures():
+
+    engine = RiskEngine()
+
+    history = [
+        make_failed_login()
+        for _ in range(2)
+    ]
+
+    event = make_failed_login()
+
+    alert = engine.classify(event, history)
+
+    assert alert.risk_level == RiskLevel.MEDIUM
+
+
+def test_high_risk_repeated_failures():
+
+    engine = RiskEngine()
+
+    history = [
+        make_failed_login()
+        for _ in range(4)
+    ]
+
+    event = make_failed_login()
+
+    alert = engine.classify(event, history)
+
+    assert alert.risk_level == RiskLevel.HIGH
+
+
+def test_old_failures_not_counted():
+
+    engine = RiskEngine()
+
+    now = datetime.now(timezone.utc)
+
+    history = [
+        make_failed_login(
+            timestamp=now - timedelta(minutes=30)
+        )
+        for _ in range(5)
+    ]
+
+    event = make_failed_login(timestamp=now)
+
+    alert = engine.classify(event, history)
+
+    assert alert.risk_level == RiskLevel.LOW
+
+
+def test_other_actor_failures_not_counted():
+
+    engine = RiskEngine()
+
+    history = [
+        make_failed_login(actor="OTHER_USER")
+        for _ in range(5)
+    ]
+
+    event = make_failed_login()
+
+    alert = engine.classify(event, history)
+
+    assert alert.risk_level == RiskLevel.LOW
+
+
+def test_duplicate_history_not_counted_twice():
+
+    engine = RiskEngine()
+
+    event = make_failed_login()
+
+    alert = engine.classify(
+        event,
+        [event, event, event]
+    )
+
+    assert alert.risk_level == RiskLevel.LOW
+
+
+def test_premature_access_high_risk():
+
+    engine = RiskEngine()
+
+    event = SecurityEvent(
+        event_type=EventType.PREMATURE_ACCESS_DENIED,
+        actor_id="DEMO_USER_001",
+        actor_role="CENTRE",
+        outcome=EventOutcome.DENIED
+    )
+
+    alert = engine.classify(event)
+
+    assert alert.risk_level == RiskLevel.HIGH
+
+
+def test_cross_centre_access_high_risk():
+
+    engine = RiskEngine()
+
+    event = SecurityEvent(
+        event_type=EventType.CROSS_CENTRE_ACCESS_DENIED,
+        actor_id="DEMO_USER_001",
+        actor_role="CENTRE",
+        centre_id="CENTRE_001",
+        target_centre_id="CENTRE_002",
+        outcome=EventOutcome.DENIED
+    )
+
+    alert = engine.classify(event)
+
+    assert alert.risk_level == RiskLevel.HIGH
+
+
+def test_repeated_trustee_failures():
+
+    engine = RiskEngine()
+
+    history = [
+        SecurityEvent(
+            event_type=EventType.TRUSTEE_APPROVAL_FAILED,
+            actor_id="TRUSTEE_001",
+            actor_role="TRUSTEE",
+            outcome=EventOutcome.FAILED
+        )
+        for _ in range(2)
+    ]
+
+    event = SecurityEvent(
+        event_type=EventType.TRUSTEE_APPROVAL_FAILED,
+        actor_id="TRUSTEE_001",
+        actor_role="TRUSTEE",
+        outcome=EventOutcome.FAILED
+    )
+
+    alert = engine.classify(event, history)
+
+    assert alert.risk_level == RiskLevel.HIGH
+
+
+def test_canary_high_risk():
+
+    engine = RiskEngine()
+
+    event = SecurityEvent(
+        event_type=EventType.CANARY_TRIGGERED,
+        actor_id="DEMO_USER_001",
+        actor_role="CENTRE",
+        outcome=EventOutcome.OBSERVED
+    )
+
+    alert = engine.classify(event)
+
+    assert alert.risk_level == RiskLevel.HIGH
+    assert alert.status == InvestigationStatus.OPEN
+
+
+from backend.monitoring.sentinel import SentinelService
+
+
+def test_sentinel_records_event_and_alert(tmp_path):
+
+    service = SentinelService(
+        tmp_path / "security.db"
+    )
+
+    event = make_failed_login()
+
+    alert = service.record_event(event)
+
+    assert alert.event_id == event.event_id
+    assert alert.risk_level == RiskLevel.LOW
+    assert service.store.count_events() == 1
+    assert len(service.list_alerts()) == 1
+
+
+def test_sentinel_automatic_risk_escalation(tmp_path):
+
+    service = SentinelService(
+        tmp_path / "security.db"
+    )
+
+    alerts = [
+        service.record_event(make_failed_login())
+        for _ in range(5)
+    ]
+
+    assert alerts[0].risk_level == RiskLevel.LOW
+    assert alerts[2].risk_level == RiskLevel.MEDIUM
+    assert alerts[4].risk_level == RiskLevel.HIGH
+
+    assert service.store.count_events() == 5
+
+
+def test_sentinel_persistent_alerts(tmp_path):
+
+    db_path = tmp_path / "security.db"
+
+    service = SentinelService(db_path)
+
+    alert = service.record_event(
+        make_failed_login()
+    )
+
+    reopened_service = SentinelService(db_path)
+
+    saved_alert = reopened_service.get_alert(
+        alert.alert_id
+    )
+
+    assert saved_alert == alert
+
+
+def test_sentinel_filter_high_risk(tmp_path):
+
+    service = SentinelService(
+        tmp_path / "security.db"
+    )
+
+    for _ in range(5):
+
+        service.record_event(
+            make_failed_login()
+        )
+
+    alerts = service.list_alerts(
+        RiskLevel.HIGH
+    )
+
+    assert len(alerts) == 1
+
+    assert alerts[0].risk_level == RiskLevel.HIGH
+
+
+def test_sentinel_investigation_status(tmp_path):
+
+    service = SentinelService(
+        tmp_path / "security.db"
+    )
+
+    alert = service.record_event(
+        make_failed_login()
+    )
+
+    updated_alert = service.update_alert_status(
+        alert.alert_id,
+        InvestigationStatus.INVESTIGATING
+    )
+
+    assert updated_alert.status == (
+        InvestigationStatus.INVESTIGATING
+    )
+
+    service.update_alert_status(
+        alert.alert_id,
+        InvestigationStatus.RESOLVED
+    )
+
+    saved_alert = service.get_alert(
+        alert.alert_id
+    )
+
+    assert saved_alert.status == (
+        InvestigationStatus.RESOLVED
+    )
+
+
+def test_sentinel_summary(tmp_path):
+
+    service = SentinelService(
+        tmp_path / "security.db"
+    )
+
+    for _ in range(5):
+
+        service.record_event(
+            make_failed_login()
+        )
+
+    summary = service.get_summary()
+
+    assert summary["total_alerts"] == 5
+    assert summary["LOW"] == 2
+    assert summary["MEDIUM"] == 2
+    assert summary["HIGH"] == 1
+
+
+def test_sentinel_reject_duplicate_event(tmp_path):
+
+    service = SentinelService(
+        tmp_path / "security.db"
+    )
+
+    event = make_failed_login()
+
+    service.record_event(event)
+
+    with pytest.raises(sqlite3.IntegrityError):
+
+        service.record_event(event)
+
+    assert service.store.count_events() == 1
+    assert len(service.list_alerts()) == 1
