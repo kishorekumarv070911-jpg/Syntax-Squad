@@ -3162,3 +3162,288 @@ def test_benchmark_scenario_validation():
             )
 
             assert decoys / len(case.items) <= 0.20
+
+
+
+from backend.forensics.team_bridge import (
+    build_team_forensic_engines,
+    make_investigator_authorizer,
+)
+
+
+class SyntheticTestIdentity:
+
+    def __init__(self):
+
+        self.sessions = {
+
+            "test-auditor": SimpleNamespace(
+                role="auditor"
+            ),
+
+            "test-centre": SimpleNamespace(
+                role="centre_admin"
+            ),
+
+            "test-developer": SimpleNamespace(
+                role="developer"
+            )
+        }
+
+    def authenticate(self, token):
+
+        user = self.sessions.get(token)
+
+        if user is None:
+
+            raise PermissionError(
+                "Invalid test session."
+            )
+
+        return user
+
+    def require_role(self, token, allowed_roles):
+
+        user = self.authenticate(token)
+
+        if user.role not in allowed_roles:
+
+            raise PermissionError(
+                "Unauthorized test role."
+            )
+
+        return user
+
+
+def test_team_bridge_paper_id_conversion(
+    integration_data
+):
+
+    questions, variants = integration_data
+
+    def mapper(paper_id):
+
+        return f"P{int(paper_id[1:]):04d}"
+
+    engines = build_team_forensic_engines(
+
+        questions,
+
+        variants,
+
+        mapper
+    )
+
+    assert engines.paper_versions == {
+
+        "P0001": 1,
+
+        "P0002": 2
+    }
+
+    assert engines.paper_registry[0].paper_id == (
+        "P0001"
+    )
+
+    assert engines.paper_registry[0].base_family_id == (
+        "BASE_01"
+    )
+
+    report = engines.leak_detector.analyze_leak(
+
+        [questions[0].text] * 20
+    )
+
+    exposure = engines.blast_radius.analyze(
+        report
+    )
+
+    assert exposure.paper_exposures[0].paper_id == (
+        "P0001"
+    )
+
+
+def test_team_bridge_duplicate_external_ids(
+    integration_data
+):
+
+    questions, variants = integration_data
+
+    with pytest.raises(ValueError):
+
+        build_team_forensic_engines(
+
+            questions,
+
+            variants,
+
+            lambda paper_id: "P0001"
+        )
+
+
+def test_team_bridge_invalid_external_id(
+    integration_data
+):
+
+    questions, variants = integration_data
+
+    with pytest.raises(ValueError):
+
+        build_team_forensic_engines(
+
+            questions,
+
+            variants,
+
+            lambda paper_id: ""
+        )
+
+
+def test_team_bridge_auditor_authorized(
+    api_environment
+):
+
+    identity = SyntheticTestIdentity()
+
+    authorize = make_investigator_authorizer(
+
+        identity,
+
+        "auditor"
+    )
+
+    with make_api_client(
+
+        api_environment,
+
+        authorize=authorize
+
+    ) as client:
+
+        response = client.get(
+
+            "/api/security/summary",
+
+            headers={
+
+                "Authorization": (
+                    "Bearer test-auditor"
+                )
+            }
+        )
+
+        assert response.status_code == 200
+
+        assert response.headers[
+            "cache-control"
+        ] == "no-store"
+
+
+@pytest.mark.parametrize(
+
+    "token,expected_status",
+
+    [
+
+        (None, 401),
+
+        ("unknown-test-token", 401),
+
+        ("test-centre", 403),
+
+        ("test-developer", 403)
+    ]
+)
+def test_team_bridge_access_rejection(
+
+    api_environment,
+
+    token,
+
+    expected_status
+):
+
+    identity = SyntheticTestIdentity()
+
+    authorize = make_investigator_authorizer(
+
+        identity,
+
+        "auditor"
+    )
+
+    headers = {}
+
+    if token is not None:
+
+        headers["Authorization"] = (
+            f"Bearer {token}"
+        )
+
+    with make_api_client(
+
+        api_environment,
+
+        authorize=authorize
+
+    ) as client:
+
+        response = client.get(
+
+            "/api/security/summary",
+
+            headers=headers
+        )
+
+        assert response.status_code == (
+            expected_status
+        )
+
+
+def test_team_bridge_revoked_session(
+    api_environment
+):
+
+    identity = SyntheticTestIdentity()
+
+    authorize = make_investigator_authorizer(
+
+        identity,
+
+        "auditor"
+    )
+
+    with make_api_client(
+
+        api_environment,
+
+        authorize=authorize
+
+    ) as client:
+
+        headers = {
+
+            "Authorization": "Bearer test-auditor"
+        }
+
+        first = client.get(
+
+            "/api/security/summary",
+
+            headers=headers
+        )
+
+        assert first.status_code == 200
+
+        identity.sessions.pop(
+            "test-auditor"
+        )
+
+        second = client.get(
+
+            "/api/security/summary",
+
+            headers=headers
+        )
+
+        assert second.status_code == 401
