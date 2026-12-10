@@ -521,3 +521,187 @@ def test_irt_reject_duplicate_combination(
         validate_fairness(bad)
 
 
+import json
+
+from backend.generation.paper_dna import (
+    build_registry,
+    paper_dna,
+    digest,
+)
+
+
+@pytest.fixture(scope='module')
+def dna_registry(variant_result):
+
+    return build_registry(
+        variant_result[3]
+    )
+
+
+def test_dna_registry(dna_registry):
+
+    records = dna_registry['papers']
+
+    assert dna_registry['paper_count'] == 500
+
+    assert len({
+        r['dna_hash']
+        for r in records.values()
+    }) == 500
+
+    assert all(
+        len(r['dna_hash']) == 64
+        for r in records.values()
+    )
+
+    assert json.loads(
+        json.dumps(dna_registry)
+    ) == dna_registry
+
+
+def test_dna_index(dna_registry):
+
+    records = dna_registry['papers']
+
+    index = dna_registry['question_index']
+
+    assert sum(
+        map(len, index.values())
+    ) == 45000
+
+    for pid, record in records.items():
+
+        for qid in record['question_ids']:
+
+            assert pid in index[qid]
+
+    for qid, pids in index.items():
+
+        assert len(pids) == len(set(pids))
+
+        assert all(
+            qid in records[pid]['question_ids']
+            for pid in pids
+        )
+
+
+def test_dna_sequence(variant_result):
+
+    paper = variant_result[3][0]
+
+    a = paper_dna(paper)
+
+    b = paper_dna(
+        replace(
+            paper,
+            questions=paper.questions[::-1]
+        )
+    )
+
+    assert a['combination_hash'] == b['combination_hash']
+
+    assert a['sequence_hash'] != b['sequence_hash']
+
+    assert a['dna_hash'] != b['dna_hash']
+
+
+def test_dna_version(variant_result):
+
+    paper = variant_result[3][0]
+
+    a = paper_dna(paper)
+
+    b = paper_dna(
+        replace(paper, version=2)
+    )
+
+    assert a['combination_hash'] == b['combination_hash']
+
+    assert a['sequence_hash'] == b['sequence_hash']
+
+    assert a['dna_hash'] != b['dna_hash']
+
+    assert paper.version == 1
+
+
+def test_dna_question_change(variant_result):
+
+    bank, _, _, papers = variant_result
+
+    paper = papers[0]
+
+    ids = {
+        q.question_id
+        for q in paper.questions
+    }
+
+    new = next(
+        q for q in bank
+        if q.question_id not in ids
+    )
+
+    changed = replace(
+        paper,
+        questions=(
+            new,
+            *paper.questions[1:]
+        )
+    )
+
+    assert (
+        paper_dna(paper)['combination_hash']
+        != paper_dna(changed)['combination_hash']
+    )
+
+
+def test_dna_reject_invalid(variant_result):
+
+    paper = variant_result[3][0]
+
+    with pytest.raises(
+        ValueError,
+        match='version'
+    ):
+
+        paper_dna(
+            replace(paper, version=0)
+        )
+
+    with pytest.raises(
+        ValueError,
+        match='90 unique'
+    ):
+
+        paper_dna(
+            replace(
+                paper,
+                questions=(
+                    paper.questions[0],
+                    *paper.questions[:-1]
+                )
+            )
+        )
+
+
+def test_dna_reject_duplicate(variant_result):
+
+    papers = variant_result[3]
+
+    bad = [
+        papers[0],
+        replace(
+            papers[0],
+            paper_id=papers[1].paper_id
+        ),
+        *papers[2:]
+    ]
+
+    with pytest.raises(
+        ValueError,
+        match='Duplicate paper combination'
+    ):
+
+        build_registry(bad)
+
+
+
