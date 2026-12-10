@@ -326,3 +326,77 @@ d23c535
 Implement Ghost Ambiguity Engine for single-paper,
 mixed-paper, setter-memory and fabricated-content
 hypotheses with uncertainty reporting.
+
+## Milestone 5 - Ghost Ambiguity Engine
+
+Date: 10 December 2026
+Status: Core attribution engine implemented and tested
+
+### Completed functionality
+
+- Single-paper source attribution.
+- Two-paper mixture hypothesis evaluation.
+- Three-paper mixture hypothesis evaluation.
+- Setter-memory hypothesis evaluation.
+- Possible fabricated-content assessment.
+- Evidence coverage calculation.
+- Candidate support scoring.
+- Complexity penalty for mixed-source hypotheses.
+- Exclusive evidence calculation.
+- Top five candidate source reporting.
+- Candidate score margin calculation.
+- SUPPORTED, AMBIGUOUS and INCONCLUSIVE verdicts.
+- Uncertainty reporting.
+- Duplicate evidence handling.
+- Shared base-question ambiguity detection.
+- Invalid question ID rejection.
+
+### Files created or modified
+
+- backend/forensics/ambiguity_engine.py
+- tests/test_forensics.py
+- docs/student3-progress.md
+
+### Actual automated test results
+
+Total tests: 53
+Passed: 53
+Failed: 0
+Execution time: 3.37 seconds
+
+### Previous verified GitHub commit
+
+0d6092b
+
+### Algorithm configuration
+
+- Complexity penalty: 0.08
+- Minimum unique evidence: 5
+- Minimum evidence coverage: 0.75
+- Minimum candidate margin: 0.08
+- Maximum mixture candidate pool: 40
+- Minimum exclusive evidence per source: 2
+
+### Current limitations
+
+- Tested using small synthetic fixtures.
+- Full 500-paper attribution benchmark pending.
+- Mixture search is limited to 40 candidate papers.
+- Support scores are not calibrated probabilities.
+- Unmatched content does not prove fabrication.
+- Setter overlap does not prove setter involvement.
+- Shared base questions may cause ambiguity.
+- Paper DNA integration with Student 1 is pending.
+- All findings require authorized investigator review.
+
+### Estimated overall progress
+
+65% completed.
+35% remaining.
+
+### Next development step
+
+Implement Leak Blast Radius Engine to calculate
+affected examination papers, exposed question counts,
+exposure percentages and reviewed recovery inputs
+for the Phoenix Protocol.

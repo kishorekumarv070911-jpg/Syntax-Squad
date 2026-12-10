@@ -912,3 +912,447 @@ def test_leak_reject_empty_bank():
     with pytest.raises(ValueError):
 
         LeakDetector([])
+
+
+from backend.forensics.ambiguity_engine import (
+    AmbiguityEngine,
+    PaperRecord,
+)
+
+from backend.forensics.forensic_schema import (
+    LeakAnalysisReport,
+    QuestionMatch,
+    MatchCandidate,
+)
+
+
+@pytest.fixture
+def attribution_data():
+
+    bank = []
+
+    papers = []
+
+    for paper_number in range(1, 5):
+
+        paper_ids = []
+
+        for index in range(20):
+
+            qid = f"P{paper_number}_Q{index:02d}"
+
+            setter = (
+
+                "SETTER_SHARED"
+
+                if index < 5
+
+                else f"SETTER_{paper_number}_{index}"
+            )
+
+            bank.append(
+
+                QuestionRecord(
+
+                    question_id=qid,
+
+                    topic_id="TOPIC_01",
+
+                    setter_id=setter,
+
+                    text=f"Synthetic question {qid}"
+                )
+            )
+
+            paper_ids.append(qid)
+
+        papers.append(
+
+            PaperRecord(
+
+                paper_id=f"PAPER_{paper_number}",
+
+                question_ids=paper_ids
+            )
+        )
+
+    return bank, papers
+
+
+def make_attribution_report(
+    bank,
+    matched_ids,
+    unmatched=0
+):
+
+    lookup = {
+        question.question_id: question
+        for question in bank
+    }
+
+    results = []
+
+    for qid in matched_ids:
+
+        question = lookup[qid]
+
+        results.append(
+
+            QuestionMatch(
+
+                submitted_text=question.text,
+
+                status=MatchStatus.MATCHED,
+
+                matched_question_id=qid,
+
+                similarity_score=1.0,
+
+                score_margin=0.5,
+
+                candidates=[
+
+                    MatchCandidate(
+
+                        question_id=qid,
+
+                        topic_id=question.topic_id,
+
+                        setter_id=question.setter_id,
+
+                        original_text=question.text,
+
+                        tfidf_score=1.0,
+
+                        fuzzy_score=1.0,
+
+                        similarity_score=1.0
+                    )
+                ],
+
+                reason="Synthetic matched evidence."
+            )
+        )
+
+    for _ in range(unmatched):
+
+        results.append(
+
+            QuestionMatch(
+
+                submitted_text="Synthetic unknown content",
+
+                status=MatchStatus.UNMATCHED,
+
+                similarity_score=0.1,
+
+                score_margin=0.0,
+
+                candidates=[],
+
+                reason="Synthetic unmatched evidence."
+            )
+        )
+
+    total = len(results)
+
+    return LeakAnalysisReport(
+
+        total_questions=total,
+
+        matched_count=len(matched_ids),
+
+        uncertain_count=0,
+
+        unmatched_count=unmatched,
+
+        match_rate=(
+
+            len(matched_ids) / total * 100
+
+            if total else 0.0
+        ),
+
+        matched_question_ids=sorted(
+            set(matched_ids)
+        ),
+
+        results=results,
+
+        limitations=[
+            "Synthetic attribution test fixture."
+        ]
+    )
+
+
+def test_single_paper_attribution(
+    attribution_data
+):
+
+    bank, papers = attribution_data
+
+    engine = AmbiguityEngine(bank, papers)
+
+    report = make_attribution_report(
+
+        bank,
+
+        papers[0].question_ids
+    )
+
+    result = engine.analyze(report)
+
+    assert result.verdict == "SUPPORTED"
+
+    assert result.top_candidates[0].hypothesis == (
+        "SINGLE_PAPER"
+    )
+
+    assert result.top_candidates[0].source_ids == [
+        "PAPER_1"
+    ]
+
+
+def test_two_paper_attribution(
+    attribution_data
+):
+
+    bank, papers = attribution_data
+
+    engine = AmbiguityEngine(bank, papers)
+
+    evidence = (
+
+        papers[0].question_ids[5:15]
+
+        + papers[1].question_ids[5:15]
+    )
+
+    result = engine.analyze(
+
+        make_attribution_report(bank, evidence)
+    )
+
+    assert result.verdict == "SUPPORTED"
+
+    assert result.top_candidates[0].hypothesis == (
+        "TWO_PAPER_MIXTURE"
+    )
+
+    assert set(
+        result.top_candidates[0].source_ids
+    ) == {"PAPER_1", "PAPER_2"}
+
+
+def test_three_paper_attribution(
+    attribution_data
+):
+
+    bank, papers = attribution_data
+
+    engine = AmbiguityEngine(bank, papers)
+
+    evidence = (
+
+        papers[0].question_ids[5:12]
+
+        + papers[1].question_ids[5:12]
+
+        + papers[2].question_ids[5:11]
+    )
+
+    result = engine.analyze(
+
+        make_attribution_report(bank, evidence)
+    )
+
+    assert result.verdict == "SUPPORTED"
+
+    assert result.top_candidates[0].hypothesis == (
+        "THREE_PAPER_MIXTURE"
+    )
+
+
+def test_setter_memory_hypothesis(
+    attribution_data
+):
+
+    bank, papers = attribution_data
+
+    engine = AmbiguityEngine(bank, papers)
+
+    evidence = [
+
+        question.question_id
+
+        for question in bank
+
+        if question.setter_id == "SETTER_SHARED"
+    ]
+
+    result = engine.analyze(
+
+        make_attribution_report(bank, evidence)
+    )
+
+    assert result.top_candidates[0].hypothesis == (
+        "SETTER_MEMORY"
+    )
+
+    assert result.top_candidates[0].source_ids == [
+        "SETTER_SHARED"
+    ]
+
+
+def test_shared_paper_ambiguity(
+    attribution_data
+):
+
+    bank, papers = attribution_data
+
+    shared = papers[0].question_ids[:15]
+
+    alternative = PaperRecord(
+
+        paper_id="PAPER_5",
+
+        question_ids=(
+
+            shared
+
+            + papers[1].question_ids[15:20]
+        )
+    )
+
+    engine = AmbiguityEngine(
+
+        bank,
+
+        papers + [alternative]
+    )
+
+    evidence = shared + shared[:5]
+
+    result = engine.analyze(
+
+        make_attribution_report(bank, evidence)
+    )
+
+    assert result.verdict == "AMBIGUOUS"
+
+    assert result.uncertainty == "HIGH"
+
+
+def test_insufficient_unique_evidence(
+    attribution_data
+):
+
+    bank, papers = attribution_data
+
+    engine = AmbiguityEngine(bank, papers)
+
+    evidence = papers[0].question_ids[:4] * 5
+
+    result = engine.analyze(
+
+        make_attribution_report(bank, evidence)
+    )
+
+    assert result.unique_matched_questions == 4
+
+    assert result.verdict == "INCONCLUSIVE"
+
+
+def test_possible_fabricated_content(
+    attribution_data
+):
+
+    bank, papers = attribution_data
+
+    engine = AmbiguityEngine(bank, papers)
+
+    result = engine.analyze(
+
+        make_attribution_report(
+
+            bank,
+
+            papers[0].question_ids[:16],
+
+            unmatched=4
+        )
+    )
+
+    assert result.unmatched_fraction == 0.20
+
+    assert result.fabrication_assessment == (
+        "POSSIBLE_UNVERIFIED"
+    )
+
+
+def test_completely_unmatched_evidence(
+    attribution_data
+):
+
+    bank, papers = attribution_data
+
+    engine = AmbiguityEngine(bank, papers)
+
+    result = engine.analyze(
+
+        make_attribution_report(
+
+            bank,
+
+            [],
+
+            unmatched=20
+        )
+    )
+
+    assert result.verdict == "INCONCLUSIVE"
+
+    assert result.top_candidates == []
+
+
+def test_duplicate_evidence_not_inflated(
+    attribution_data
+):
+
+    bank, papers = attribution_data
+
+    engine = AmbiguityEngine(bank, papers)
+
+    evidence = papers[0].question_ids * 2
+
+    result = engine.analyze(
+
+        make_attribution_report(bank, evidence)
+    )
+
+    assert result.unique_matched_questions == 20
+
+    assert result.top_candidates[0].matched_count == 20
+
+
+def test_reject_unknown_paper_question(
+    attribution_data
+):
+
+    bank, papers = attribution_data
+
+    invalid_paper = PaperRecord(
+
+        paper_id="INVALID_PAPER",
+
+        question_ids=["UNKNOWN_Q999"]
+    )
+
+    with pytest.raises(ValueError):
+
+        AmbiguityEngine(
+
+            bank,
+
+            papers + [invalid_paper]
+        )
