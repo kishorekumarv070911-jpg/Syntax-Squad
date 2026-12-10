@@ -28,8 +28,13 @@ from backend.release.release_manager import ReleaseManager
 from backend.offline.blackout_mode import BlackoutMode
 from backend.api.security_routes import build_security_router
 
+from backend.generation.question_bank import generate_question_bank
+from backend.generation.ghost_assembly import assemble_and_seal
+from backend.generation.integration import prepare_initial_batch
 
-def build_demo(release_seconds=180, clock=None):
+
+
+def build_demo(release_seconds=180, clock=None, app=None):
     """Initialize a synthetic examination environment."""
 
     if not 10 <= release_seconds <= 1800:
@@ -77,65 +82,78 @@ def build_demo(release_seconds=180, clock=None):
             Ed25519PrivateKey.generate()
         )
 
-    release_at = (
-        clock().replace(microsecond=0)
-        + timedelta(seconds=release_seconds)
-    )
-
-    expires_at = release_at + timedelta(hours=3)
-
     master_secret = GhostVault.generate_key()
     epoch_key = GhostVault.generate_key()
 
     shares = GhostSecretSharing.split(master_secret)
 
-    time_service = TrustedTimeService(
-        release_at,
-        epoch_key,
-        clock=clock
-    )
+    batch = {}
 
-    engine = SecureReleaseEngine(
-        identity,
-        {
-            name: key.public_key()
-            for name, key in trustee_keys.items()
-        },
-        context,
-        time_service
-    )
+    def seal_generated_batch(papers):
 
-    packages = {}
-    wrapped_keys = {}
+        release_at = (
+            clock().replace(microsecond=0)
+            + timedelta(seconds=release_seconds)
+        )
 
-    # Generate 500 independent encrypted demo packages.
+        time_service = TrustedTimeService(
+            release_at,
+            epoch_key,
+            clock=clock
+        )
 
-    for i in range(1, 501):
-
-        paper_id = f"P{i:04d}"
-
-        paper_key = GhostVault.generate_key()
-
-        plaintext = (
-            "GHOST PAPER | PHANTOM PROTOCOL\n"
-            f"Paper ID: {paper_id}\n"
-            "Version: 1\n"
-            "SYNTHETIC DEMONSTRATION PAPER\n"
-        ).encode("utf-8")
-
-        packages[paper_id] = BlackoutMode.prepare_package(
-            plaintext,
-            paper_id,
-            version,
+        engine = SecureReleaseEngine(
+            identity,
+            {
+                name: key.public_key()
+                for name, key in trustee_keys.items()
+            },
             context,
-            paper_key
+            time_service
         )
 
-        wrapped_keys[paper_id] = engine.seal_for_setup(
-            paper_key,
-            master_secret,
-            epoch_key
+        packages, wrapped_keys = prepare_initial_batch(
+            papers=papers,
+            context=context,
+            release_engine=engine,
+            master_secret=master_secret,
+            epoch_key=epoch_key,
+            vault=GhostVault,
+            blackout=BlackoutMode
         )
+
+        assert len(packages) == 500
+        assert len(wrapped_keys) == 500
+
+        batch.update({
+            "release_at": release_at,
+            "engine": engine,
+            "packages": packages,
+            "wrapped_keys": wrapped_keys
+        })
+
+    print("Generating synthetic examination papers...")
+
+    # Demonstration-only simulated assembly authorization.
+    assembly_metrics = assemble_and_seal(
+        clock=lambda: -6 * 60 * 60,
+        authorize=lambda: True,
+        load_bank=lambda: generate_question_bank(
+            seed=secrets.randbits(128)
+        ),
+        seal_batch=seal_generated_batch
+    )
+
+    release_at = batch["release_at"]
+    engine = batch["engine"]
+    packages = batch["packages"]
+    wrapped_keys = batch["wrapped_keys"]
+
+    expires_at = release_at + timedelta(hours=3)
+
+    print("Ghost Assembly:", assembly_metrics["status"])
+    print("Generated papers:", assembly_metrics["paper_count"])
+    print("IRT fairness:", assembly_metrics["fairness_passed"])
 
     assignment = BlindAssignment(
         release_at,
@@ -190,7 +208,9 @@ def build_demo(release_seconds=180, clock=None):
         clock=clock
     )
 
-    app = FastAPI(
+    status_path = "/" if app is None else "/api/demo/status"
+
+    app = app if app is not None else FastAPI(
         title="GHOST PAPER - PHANTOM Protocol",
         description=(
             "Secure Examination Distribution System. "
@@ -215,7 +235,7 @@ def build_demo(release_seconds=180, clock=None):
         audit_store
     )
 
-    @app.get("/")
+    @app.get(status_path)
     def system_status():
 
         return {
@@ -234,13 +254,13 @@ def build_demo(release_seconds=180, clock=None):
     return app, credentials, release_at
 
 
-def create_app():
+def create_app(app=None):
 
     seconds = int(
         os.getenv("GHOST_DEMO_RELEASE_SECONDS", "180")
     )
 
-    app, credentials, release_at = build_demo(seconds)
+    app, credentials, release_at = build_demo(seconds, app=app)
 
     print("\n" + "=" * 55)
     print(" GHOST PAPER | PHANTOM PROTOCOL")

@@ -1,3 +1,4 @@
+from backend.api.demo_server import create_app
 from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -23,8 +24,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=config.ALLOWED_ORIGINS,
     allow_credentials=False,
-    allow_methods=["GET"],
-    allow_headers=["Content-Type"],
+        allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 
@@ -82,3 +83,6 @@ def examination_specification():
             config.MAX_OFFLINE_PAYLOAD_BYTES,
         "data_type": "specification",
     }
+
+# Initialize PHANTOM synthetic security environment.
+create_app(app=app)
