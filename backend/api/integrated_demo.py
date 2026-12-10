@@ -52,6 +52,7 @@ from backend.forensics.team_bridge import (
 from backend.monitoring.sentinel import SentinelService
 from backend.monitoring.security_audit_bridge import SecurityAuditBridge
 from backend.audit.time_machine import TimeMachine
+from backend.audit.trusted_checkpoint import TrustedCheckpointProvider
 from backend.forensics.api_router import create_forensic_router
 
 
@@ -292,7 +293,50 @@ def build_demo(release_seconds=180, clock=None):
 
     audit_store = GhostAuditStore(db_path)
     sentinel = SentinelService(db_path)
-    time_machine = TimeMachine(db_path)
+    log_id = "PHANTOM-" + secrets.token_hex(16)
+
+    time_machine = TimeMachine(
+        db_path,
+        log_id=log_id
+    )
+
+    app.state.audit_database_path = db_path
+    app.state.audit_log_id = log_id
+
+    checkpoint_path = os.getenv("GHOST_AUDIT_CHECKPOINT")
+    public_key_path = os.getenv("GHOST_AUDIT_PUBLIC_KEY")
+    fingerprint = os.getenv("GHOST_AUDIT_KEY_FINGERPRINT")
+
+    checkpoint_provider = None
+
+    configuration = (
+        checkpoint_path,
+        public_key_path,
+        fingerprint
+    )
+
+    if any(configuration):
+
+        if not all(configuration):
+            raise ValueError(
+                "Incomplete trusted checkpoint configuration"
+            )
+
+        checkpoint_provider = TrustedCheckpointProvider(
+            checkpoint_path,
+            public_key_path,
+            fingerprint
+        )
+
+        print("Trusted checkpoint provider enabled.")
+
+    else:
+
+        print("Trusted checkpoint provider not configured.")
+
+    print("Audit database:", db_path)
+    print("Audit log ID:", log_id)
+
 
     audit_bridge = SecurityAuditBridge(
         audit_store,
@@ -315,6 +359,7 @@ def build_demo(release_seconds=180, clock=None):
                 identity,
                 Role.AUDITOR
             ),
+            checkpoint_provider=checkpoint_provider,
             summary_path="/security/forensic-summary"
         )
     )
