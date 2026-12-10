@@ -400,3 +400,64 @@ Implement Leak Blast Radius Engine to calculate
 affected examination papers, exposed question counts,
 exposure percentages and reviewed recovery inputs
 for the Phoenix Protocol.
+
+## Milestone 6 - Leak Blast Radius Engine
+
+Date: 10 December 2026
+Status: Core engine implemented and tested
+
+### Completed functionality
+
+- Examination paper exposure analysis.
+- Affected and unaffected paper counts.
+- Per-paper exposure percentage calculation.
+- Overall affected paper percentage.
+- Maximum and average exposure calculation.
+- Shared question exposure detection.
+- Unique exposed question identification.
+- Possible and confirmed exposure separation.
+- Reviewed question IDs for Phoenix recovery.
+- Duplicate evidence handling.
+- Invalid paper registry rejection.
+- Prevention of automatic recovery.
+
+### Files created or modified
+
+- backend/forensics/blast_radius.py
+- tests/test_forensics.py
+- docs/student3-progress.md
+
+### Actual automated test results
+
+Total tests: 63
+Passed: 63
+Failed: 0
+Execution time: 3.37 seconds
+
+### Previous verified GitHub commit
+
+0266a88
+
+### Current limitations
+
+- Tested using synthetic paper fixtures.
+- Full 500-paper integration is pending.
+- Investigator authentication is pending.
+- Paper registry version verification is pending.
+- Phoenix recovery integration is pending.
+- Possible exposure does not prove document origin.
+- Recovery requires authorized investigator review.
+- No matched exposure does not guarantee security.
+
+### Estimated overall progress
+
+75% completed.
+25% remaining.
+
+### Next development step
+
+Implement Ghost Witness using tamper-evident
+audit logs and digitally signed checkpoints.
+
+Implement Time Machine for chronological
+security incident reconstruction.

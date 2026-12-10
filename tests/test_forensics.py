@@ -1356,3 +1356,281 @@ def test_reject_unknown_paper_question(
 
             papers + [invalid_paper]
         )
+
+
+
+from backend.forensics.blast_radius import (
+    BlastRadiusEngine,
+)
+
+
+def test_blast_radius_single_paper(
+    attribution_data
+):
+
+    bank, papers = attribution_data
+
+    engine = BlastRadiusEngine(papers)
+
+    evidence = papers[0].question_ids[:10]
+
+    report = make_attribution_report(
+        bank,
+        evidence
+    )
+
+    result = engine.analyze(report)
+
+    assert result.total_papers == 4
+
+    assert result.affected_papers == 1
+
+    assert result.unaffected_papers == 3
+
+    assert result.affected_papers_percentage == 25.0
+
+    assert result.maximum_exposure_percentage == 50.0
+
+    assert result.paper_exposures[0].paper_id == (
+        "PAPER_1"
+    )
+
+
+def test_blast_radius_multiple_papers(
+    attribution_data
+):
+
+    bank, papers = attribution_data
+
+    engine = BlastRadiusEngine(papers)
+
+    evidence = (
+
+        papers[0].question_ids[:10]
+
+        + papers[1].question_ids[:5]
+    )
+
+    result = engine.analyze(
+
+        make_attribution_report(
+            bank,
+            evidence
+        )
+    )
+
+    assert result.affected_papers == 2
+
+    assert result.affected_papers_percentage == 50.0
+
+    assert result.total_unique_matched_questions == 15
+
+    assert result.total_possible_exposed_instances == 15
+
+    assert result.paper_exposures[0].paper_id == (
+        "PAPER_1"
+    )
+
+
+def test_blast_radius_shared_questions(
+    attribution_data
+):
+
+    bank, papers = attribution_data
+
+    shared = papers[0].question_ids[:5]
+
+    additional_paper = PaperRecord(
+
+        paper_id="PAPER_SHARED",
+
+        question_ids=(
+
+            shared
+
+            + papers[1].question_ids[:15]
+        )
+    )
+
+    engine = BlastRadiusEngine(
+
+        papers + [additional_paper]
+    )
+
+    report = make_attribution_report(
+        bank,
+        shared
+    )
+
+    result = engine.analyze(report)
+
+    assert result.affected_papers == 2
+
+    assert result.total_unique_matched_questions == 5
+
+    assert result.total_possible_exposed_instances == 10
+
+
+def test_blast_radius_no_matches(
+    attribution_data
+):
+
+    bank, papers = attribution_data
+
+    engine = BlastRadiusEngine(papers)
+
+    report = make_attribution_report(
+
+        bank,
+
+        [],
+
+        unmatched=20
+    )
+
+    result = engine.analyze(report)
+
+    assert result.affected_papers == 0
+
+    assert result.unaffected_papers == 4
+
+    assert result.maximum_exposure_percentage == 0.0
+
+    assert result.paper_exposures == []
+
+    assert result.phoenix_question_ids == []
+
+
+def test_blast_radius_confirmed_exposure(
+    attribution_data
+):
+
+    bank, papers = attribution_data
+
+    engine = BlastRadiusEngine(papers)
+
+    evidence = papers[0].question_ids[:10]
+
+    confirmed = evidence[:3]
+
+    report = make_attribution_report(
+        bank,
+        evidence
+    )
+
+    result = engine.analyze(
+
+        report,
+
+        reviewed_question_ids=confirmed
+    )
+
+    assert result.total_unique_matched_questions == 10
+
+    assert result.total_confirmed_compromised_questions == 3
+
+    assert result.confirmed_affected_papers == 1
+
+    assert result.phoenix_question_ids == sorted(
+        confirmed
+    )
+
+    exposure = result.paper_exposures[0]
+
+    assert exposure.confirmed_exposed_count == 3
+
+    assert exposure.confirmed_exposure_percentage == 15.0
+
+
+def test_blast_radius_no_automatic_recovery(
+    attribution_data
+):
+
+    bank, papers = attribution_data
+
+    engine = BlastRadiusEngine(papers)
+
+    report = make_attribution_report(
+
+        bank,
+
+        papers[0].question_ids
+    )
+
+    result = engine.analyze(report)
+
+    assert result.affected_papers == 1
+
+    assert result.phoenix_question_ids == []
+
+    assert result.confirmed_affected_papers == 0
+
+
+def test_blast_radius_reject_unmatched_review(
+    attribution_data
+):
+
+    bank, papers = attribution_data
+
+    engine = BlastRadiusEngine(papers)
+
+    report = make_attribution_report(
+
+        bank,
+
+        papers[0].question_ids[:10]
+    )
+
+    with pytest.raises(ValueError):
+
+        engine.analyze(
+
+            report,
+
+            reviewed_question_ids=[
+                "UNKNOWN_QUESTION"
+            ]
+        )
+
+
+def test_blast_radius_duplicate_evidence(
+    attribution_data
+):
+
+    bank, papers = attribution_data
+
+    engine = BlastRadiusEngine(papers)
+
+    evidence = papers[0].question_ids[:5] * 4
+
+    report = make_attribution_report(
+        bank,
+        evidence
+    )
+
+    result = engine.analyze(report)
+
+    assert result.total_unique_matched_questions == 5
+
+    assert result.total_possible_exposed_instances == 5
+
+
+def test_blast_radius_empty_registry():
+
+    with pytest.raises(ValueError):
+
+        BlastRadiusEngine([])
+
+
+def test_blast_radius_duplicate_papers(
+    attribution_data
+):
+
+    bank, papers = attribution_data
+
+    with pytest.raises(ValueError):
+
+        BlastRadiusEngine(
+
+            papers + [papers[0]]
+        )
