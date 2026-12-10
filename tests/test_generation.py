@@ -1200,6 +1200,148 @@ def test_assembly_full_generation(
 
     assert result['maximum_spread'] <= 0.5
 
+from cryptography.exceptions import InvalidTag
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+from backend.generation.secure_bank import (
+    encrypt_bank,
+    decrypt_bank,
+)
+
+
+@pytest.fixture(scope='module')
+def sealed_bank(bank):
+
+    key = AESGCM.generate_key(
+        bit_length=256
+    )
+
+    blob = encrypt_bank(
+        bank, key, 'DEMO-EXAM'
+    )
+
+    return key, blob
+
+
+def test_secure_bank_roundtrip(
+    bank,
+    sealed_bank,
+    tmp_path
+):
+
+    key, blob = sealed_bank
+
+    path = tmp_path / 'questions.enc'
+
+    path.write_bytes(blob)
+
+    assert decrypt_bank(
+        path.read_bytes(),
+        key,
+        'DEMO-EXAM'
+    ) == bank
+
+
+def test_secure_bank_random_nonce(
+    bank,
+    sealed_bank
+):
+
+    key, blob = sealed_bank
+
+    assert encrypt_bank(
+        bank,
+        key,
+        'DEMO-EXAM'
+    ) != blob
+
+
+def test_secure_bank_tampering(
+    sealed_bank
+):
+
+    key, blob = sealed_bank
+
+    tampered = blob[:-1] + bytes([
+        blob[-1] ^ 1
+    ])
+
+    with pytest.raises(InvalidTag):
+
+        decrypt_bank(
+            tampered,
+            key,
+            'DEMO-EXAM'
+        )
+
+
+def test_secure_bank_wrong_key(
+    sealed_bank
+):
+
+    _, blob = sealed_bank
+
+    wrong_key = AESGCM.generate_key(
+        bit_length=256
+    )
+
+    with pytest.raises(InvalidTag):
+
+        decrypt_bank(
+            blob,
+            wrong_key,
+            'DEMO-EXAM'
+        )
+
+
+def test_secure_bank_wrong_exam(
+    sealed_bank
+):
+
+    key, blob = sealed_bank
+
+    with pytest.raises(InvalidTag):
+
+        decrypt_bank(
+            blob,
+            key,
+            'OTHER-EXAM'
+        )
+
+
+def test_secure_bank_invalid_input(
+    bank,
+    sealed_bank
+):
+
+    key, _ = sealed_bank
+
+    with pytest.raises(ValueError):
+
+        encrypt_bank(
+            bank[:-1],
+            key,
+            'DEMO-EXAM'
+        )
+
+    with pytest.raises(ValueError):
+
+        encrypt_bank(
+            bank,
+            b'short',
+            'DEMO-EXAM'
+        )
+
+    with pytest.raises(ValueError):
+
+        decrypt_bank(
+            b'invalid',
+            key,
+            'DEMO-EXAM'
+        )
+
+
 
 
 
