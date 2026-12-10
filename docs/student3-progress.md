@@ -461,3 +461,69 @@ audit logs and digitally signed checkpoints.
 
 Implement Time Machine for chronological
 security incident reconstruction.
+
+## Milestone 7 - Ghost Witness
+
+Date: 10 December 2026
+Status: Core audit verification implemented and tested
+
+### Completed functionality
+
+- SHA-256 security event hash chaining.
+- Canonical JSON serialization.
+- Ed25519 digitally signed audit checkpoints.
+- Independent public-key signature verification.
+- Modified security record detection.
+- Missing security record detection.
+- Incorrect verification key rejection.
+- Audit log identity verification.
+- Checkpoint serialization and restoration.
+- Previous checkpoint verification.
+- Verified prefix and unverified tail reporting.
+
+### Files created or modified
+
+- backend/audit/ghost_witness.py
+- tests/test_forensics.py
+- docs/student3-progress.md
+
+### Actual automated test results
+
+Total tests: 72
+Passed: 72
+Failed: 0
+Execution time: 4.36 seconds
+
+### Previous verified GitHub commit
+
+b294af3
+
+### Cryptographic mechanisms
+
+- SHA-256
+- Ed25519 digital signatures
+- Canonical JSON serialization
+
+### Current limitations
+
+- Audit integrity is tamper-evident, not tamper-proof.
+- Independent checkpoint storage is pending.
+- Trusted public-key provisioning is pending.
+- Secure signing-key custody is pending.
+- New records after a checkpoint remain unverified.
+- Investigation status changes are not yet protected.
+- Checkpoint timestamps do not establish trusted time.
+- Verification requires the latest trusted checkpoint
+  to detect rollback.
+- Tests use temporary synthetic databases and keys.
+
+### Estimated overall progress
+
+82% completed.
+18% remaining.
+
+### Next development step
+
+Implement Time Machine for chronological incident
+reconstruction, event filtering and investigation
+timeline generation.

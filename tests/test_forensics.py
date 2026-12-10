@@ -1634,3 +1634,273 @@ def test_blast_radius_duplicate_papers(
 
             papers + [papers[0]]
         )
+
+
+
+from backend.audit.ghost_witness import (
+    GhostWitness,
+    AuditCheckpoint,
+)
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey,
+)
+
+
+@pytest.fixture
+def audit_environment(tmp_path):
+
+    db_path = tmp_path / "audit_test.db"
+
+    sentinel = SentinelService(db_path)
+
+    for _ in range(3):
+
+        sentinel.record_event(
+            make_failed_login()
+        )
+
+    witness = GhostWitness(db_path)
+
+    private_key = Ed25519PrivateKey.generate()
+
+    return sentinel, witness, private_key
+
+
+def test_witness_valid_checkpoint(
+    audit_environment
+):
+
+    sentinel, witness, key = audit_environment
+
+    checkpoint = witness.create_checkpoint(key)
+
+    result = witness.verify_checkpoint(
+
+        checkpoint,
+
+        key.public_key()
+    )
+
+    assert result.valid is True
+
+    assert result.status == "VERIFIED"
+
+    assert result.verified_records == 3
+
+
+def test_witness_new_records_unverified(
+    audit_environment
+):
+
+    sentinel, witness, key = audit_environment
+
+    checkpoint = witness.create_checkpoint(key)
+
+    sentinel.record_event(
+        make_failed_login()
+    )
+
+    result = witness.verify_checkpoint(
+
+        checkpoint,
+
+        key.public_key()
+    )
+
+    assert result.valid is True
+
+    assert result.status == "VERIFIED_PREFIX"
+
+    assert result.verified_records == 3
+
+    assert result.unverified_tail == 1
+
+
+def test_witness_detect_modified_record(
+    audit_environment
+):
+
+    sentinel, witness, key = audit_environment
+
+    checkpoint = witness.create_checkpoint(key)
+
+    # Modify only the temporary synthetic test database.
+
+    with sqlite3.connect(witness.db_path) as connection:
+
+        connection.execute("""
+            UPDATE student3_security_events
+            SET actor_id = ?
+            WHERE sequence = 1
+        """, ("SYNTHETIC_TEST_CHANGE",))
+
+    result = witness.verify_checkpoint(
+
+        checkpoint,
+
+        key.public_key()
+    )
+
+    assert result.valid is False
+
+    assert result.status == "INTEGRITY_MISMATCH"
+
+
+def test_witness_detect_missing_record(
+    audit_environment
+):
+
+    sentinel, witness, key = audit_environment
+
+    checkpoint = witness.create_checkpoint(key)
+
+    # Authorized integrity test on temporary data only.
+
+    with sqlite3.connect(witness.db_path) as connection:
+
+        connection.execute("""
+            DELETE FROM student3_security_events
+            WHERE sequence = 3
+        """)
+
+    result = witness.verify_checkpoint(
+
+        checkpoint,
+
+        key.public_key()
+    )
+
+    assert result.valid is False
+
+    assert result.status == "MISSING_RECORDS"
+
+
+def test_witness_wrong_public_key(
+    audit_environment
+):
+
+    sentinel, witness, key = audit_environment
+
+    checkpoint = witness.create_checkpoint(key)
+
+    unrelated_key = Ed25519PrivateKey.generate()
+
+    result = witness.verify_checkpoint(
+
+        checkpoint,
+
+        unrelated_key.public_key()
+    )
+
+    assert result.valid is False
+
+    assert result.status == "INVALID_SIGNATURE"
+
+
+def test_witness_modified_checkpoint(
+    audit_environment
+):
+
+    sentinel, witness, key = audit_environment
+
+    checkpoint = witness.create_checkpoint(key)
+
+    modified_checkpoint = checkpoint.model_copy(
+
+        update={"record_count": 2}
+    )
+
+    result = witness.verify_checkpoint(
+
+        modified_checkpoint,
+
+        key.public_key()
+    )
+
+    assert result.valid is False
+
+    assert result.status == "INVALID_SIGNATURE"
+
+
+def test_witness_wrong_log_identity(
+    audit_environment
+):
+
+    sentinel, witness, key = audit_environment
+
+    checkpoint = witness.create_checkpoint(key)
+
+    another_log = GhostWitness(
+
+        witness.db_path,
+
+        log_id="ANOTHER_SYNTHETIC_EXAM"
+    )
+
+    result = another_log.verify_checkpoint(
+
+        checkpoint,
+
+        key.public_key()
+    )
+
+    assert result.valid is False
+
+    assert result.status == "LOG_ID_MISMATCH"
+
+
+def test_witness_checkpoint_serialization(
+    audit_environment
+):
+
+    sentinel, witness, key = audit_environment
+
+    checkpoint = witness.create_checkpoint(key)
+
+    restored = AuditCheckpoint.model_validate_json(
+
+        checkpoint.model_dump_json()
+    )
+
+    result = witness.verify_checkpoint(
+
+        restored,
+
+        key.public_key()
+    )
+
+    assert result.valid is True
+
+
+def test_witness_extend_checkpoint(
+    audit_environment
+):
+
+    sentinel, witness, key = audit_environment
+
+    first = witness.create_checkpoint(key)
+
+    sentinel.record_event(
+        make_failed_login()
+    )
+
+    second = witness.create_checkpoint(
+
+        key,
+
+        previous_checkpoint=first
+    )
+
+    result = witness.verify_checkpoint(
+
+        second,
+
+        key.public_key()
+    )
+
+    assert result.valid is True
+
+    assert result.verified_records == 4
+
+    assert result.unverified_tail == 0
