@@ -366,3 +366,158 @@ def test_variant_reproducibility(
         bank, bases, reserve
     ) == papers
 
+
+from backend.fairness.irt import (
+    probability_correct,
+    expected_score,
+    evaluate_fairness,
+    validate_fairness,
+)
+
+
+def test_irt_probability():
+
+    assert probability_correct(
+        0, 0
+    ) == pytest.approx(0.5)
+
+    assert probability_correct(
+        1, 0
+    ) > probability_correct(-1, 0)
+
+    assert probability_correct(
+        0, -2.5
+    ) > probability_correct(0, 2.5)
+
+
+def test_irt_expected_score(variant_result):
+
+    _, _, _, papers = variant_result
+
+    p = papers[0]
+
+    assert expected_score(
+        p, 0
+    ) == pytest.approx(45)
+
+    assert 0 < expected_score(p, -1) < 45
+
+    assert 45 < expected_score(p, 1) < 90
+
+
+def test_irt_full_collection(variant_result):
+
+    _, _, _, papers = variant_result
+
+    report = validate_fairness(papers)
+
+    assert report['paper_count'] == 500
+
+    assert report['passed']
+
+    assert len(report['per_paper']) == 500
+
+    assert [
+        x['ability'] for x in report['levels']
+    ] == [-1, 0, 1]
+
+    for level in report['levels']:
+
+        assert level['spread'] <= 0.5
+
+        assert level['spread'] == pytest.approx(
+            0, abs=1e-12
+        )
+
+
+def test_irt_reject_unfair_collection(
+    variant_result
+):
+
+    _, _, _, papers = variant_result
+
+    harder = replace(
+        papers[0],
+        questions=tuple(
+            replace(q, difficulty=2.5)
+            for q in papers[0].questions
+        )
+    )
+
+    bad = [harder, *papers[1:]]
+
+    report = evaluate_fairness(bad)
+
+    assert not report['passed']
+
+    assert any(
+        x['spread'] > 0.5
+        for x in report['levels']
+    )
+
+    with pytest.raises(
+        ValueError,
+        match='fairness threshold'
+    ):
+        validate_fairness(bad)
+
+
+def test_irt_reject_incomplete_collection(
+    variant_result
+):
+
+    _, _, _, papers = variant_result
+
+    with pytest.raises(
+        ValueError,
+        match='500 papers'
+    ):
+        validate_fairness(papers[:-1])
+
+
+def test_irt_reject_invalid_parameters():
+
+    for b in (
+        float('nan'),
+        float('inf'),
+        2.6,
+        -2.6
+    ):
+
+        with pytest.raises(
+            ValueError,
+            match='difficulty'
+        ):
+            probability_correct(0, b)
+
+    with pytest.raises(
+        ValueError,
+        match='ability'
+    ):
+        probability_correct(
+            float('nan'), 0
+        )
+
+
+def test_irt_reject_duplicate_combination(
+    variant_result
+):
+
+    _, _, _, papers = variant_result
+
+    bad = [
+        papers[0],
+        replace(
+            papers[0],
+            paper_id=papers[1].paper_id
+        ),
+        *papers[2:]
+    ]
+
+    with pytest.raises(
+        ValueError,
+        match='Duplicate paper'
+    ):
+        validate_fairness(bad)
+
+
