@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import Operations from "./pages/Operations";
 import Generation from './pages/Generation.jsx'
 import Vault from './pages/Vault.jsx'
 import Centres from './pages/Centres.jsx'
@@ -802,10 +803,7 @@ function DashboardLayout() {
     element={<CommandDashboard />}
   />
 
-  <Route
-    path="/generation"
-    element={<Generation />}
-  />
+  <Route path="/operations" element={<Operations />} />
 
   <Route
     path="/vault"
