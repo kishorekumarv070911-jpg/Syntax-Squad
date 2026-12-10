@@ -739,3 +739,85 @@ Perform full-scale forensic benchmarking using
 Measure matching accuracy, false positives,
 source attribution, exposure calculation and
 execution time.
+
+## Milestone 11 - Full-Scale Forensic Benchmark
+
+Date: 10 December 2026
+Status: Implemented, tested and benchmarked
+
+### Benchmark configuration
+
+- Random seed: 2026
+- Synthetic question bank: 3000 questions
+- Examination paper variants: 500
+- Base paper families: 15
+- Synthetic setters: 40
+- Investigation scenarios: 7
+- Submitted questions: 280
+- Genuine submissions: 216
+- Decoy submissions: 64
+
+### Actual benchmark results
+
+- Matching precision: 100%
+- Matching recall: 100%
+- Decoy false-positive rate: 0%
+- Correct question IDs: 216
+- Incorrect question IDs: 0
+- False-positive decoy matches: 0
+- Uncertain submissions: 35
+- Unmatched submissions: 29
+- Correct top-ranked sources: 5/5 applicable scenarios
+- Affected-paper Jaccard similarity: 100% in all scenarios
+- Unauthorized recovery inputs: 0
+
+### Execution performance
+
+- Engine initialization: 0.705 seconds
+- Total analysis time: 4.835 seconds
+- Average scenario time: 0.691 seconds
+- Maximum scenario time: 1.5016 seconds
+- Minimum scenario time: 0.233 seconds
+
+### Actual automated test results
+
+Total tests: 107
+Passed: 107
+Failed: 0
+Warnings: 1
+Execution time: 7.57 seconds
+
+### Files created or modified
+
+- backend/forensics/benchmark.py
+- tests/test_forensics.py
+- docs/student3-progress.md
+
+### Previous verified GitHub commit
+
+2292b3d
+
+### Current limitations
+
+- Results are from an independent synthetic benchmark.
+- Actual Student 1 generated papers are not tested yet.
+- Question modifications use controlled substitutions.
+- Repeated decoy content across scenarios is possible.
+- Real-world forensic accuracy is not established.
+- Mixture searches are limited to 40 candidate papers.
+- Paper fairness and setter limits are not validated.
+- Source support scores are not probabilities.
+- Actual team authentication is pending.
+- Independent checkpoint storage is pending.
+- Phoenix recovery integration is pending.
+
+### Estimated overall progress
+
+97% completed.
+3% remaining.
+
+### Next development step
+
+Integrate with the other team members, verify shared
+interfaces, execute combined system tests and prepare
+final Student 3 handover documentation.

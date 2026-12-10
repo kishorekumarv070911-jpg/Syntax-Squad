@@ -2977,3 +2977,188 @@ def test_api_trusted_checkpoint(
         assert timeline.json()[
             "verified_events"
         ] == 1
+
+
+
+from backend.forensics.benchmark import (
+
+    make_benchmark_data,
+
+    make_cases,
+
+    matching_metrics,
+)
+
+
+def test_benchmark_dataset_dimensions():
+
+    bank, papers = make_benchmark_data()
+
+    assert len(bank) == 3000
+
+    assert len(papers) == 500
+
+    assert len({
+
+        question.question_id
+
+        for question in bank
+
+    }) == 3000
+
+    assert len({
+
+        question.setter_id
+
+        for question in bank
+
+    }) == 40
+
+    assert len({
+
+        paper.base_family_id
+
+        for paper in papers
+
+    }) == 15
+
+    assert all(
+
+        len(set(paper.question_ids)) == 90
+
+        for paper in papers
+    )
+
+    assert len({
+
+        frozenset(paper.question_ids)
+
+        for paper in papers
+
+    }) == 500
+
+
+def test_benchmark_metric_calculation():
+
+    truth = [
+
+        "Q001",
+
+        "Q002",
+
+        None,
+
+        None
+    ]
+
+    predictions = [
+
+        "Q001",
+
+        "Q999",
+
+        "Q888",
+
+        None
+    ]
+
+    metrics = matching_metrics(
+
+        truth,
+
+        predictions
+    )
+
+    assert metrics["correct_question_ids"] == 1
+
+    assert metrics["incorrect_question_ids"] == 1
+
+    assert metrics["false_positive_decoys"] == 1
+
+    assert metrics["precision_pct"] == 33.33
+
+    assert metrics["recall_pct"] == 50.0
+
+    assert metrics[
+        "decoy_false_positive_rate_pct"
+    ] == 50.0
+
+
+def test_benchmark_scenario_validation():
+
+    bank, papers = make_benchmark_data()
+
+    cases = make_cases(bank, papers)
+
+    lookup = {
+
+        question.question_id: question.text
+
+        for question in bank
+    }
+
+    assert len(cases) == 7
+
+    assert sum(
+
+        len(case.items)
+
+        for case in cases
+
+    ) == 280
+
+    for case in cases:
+
+        assert 20 <= len(case.items) <= 90
+
+        genuine = [
+
+            qid
+
+            for _, qid in case.items
+
+            if qid is not None
+        ]
+
+        assert len(genuine) == len(
+            set(genuine)
+        )
+
+        for text, qid in case.items:
+
+            if qid is None:
+
+                continue
+
+            original = lookup[qid].split()
+
+            modified = text.split()
+
+            assert len(original) == len(
+                modified
+            )
+
+            changed = sum(
+
+                first != second
+
+                for first, second in zip(
+
+                    original,
+
+                    modified
+                )
+            )
+
+            assert changed / len(original) <= 0.10
+
+        if case.name != "fabricated_content":
+
+            decoys = sum(
+
+                qid is None
+
+                for _, qid in case.items
+            )
+
+            assert decoys / len(case.items) <= 0.20
