@@ -115,3 +115,134 @@ def test_reject_invalid_bank(bank):
             bank[1],
             *bank[1:]
         ])
+
+
+
+from backend.generation.base_papers import (
+    generate_base_papers,
+    validate_base_paper,
+    validate_base_collection,
+)
+
+
+@pytest.fixture(scope='module')
+def base_result(bank):
+    return generate_base_papers(bank)
+
+
+def test_base_partition(bank, base_result):
+
+    papers, reserve = base_result
+
+    assert len(papers) == 15
+    assert len(reserve) == 1650
+
+    base_ids = [
+        q.question_id
+        for p in papers
+        for q in p.questions
+    ]
+
+    reserve_ids = {
+        q.question_id for q in reserve
+    }
+
+    assert len(base_ids) == len(set(base_ids)) == 1350
+
+    assert len(reserve_ids) == 1650
+
+    assert set(base_ids).isdisjoint(reserve_ids)
+
+    assert set(base_ids) | reserve_ids == {
+        q.question_id for q in bank
+    }
+
+
+def test_base_constraints(base_result):
+
+    papers, _ = base_result
+
+    for paper in papers:
+
+        validate_base_paper(paper)
+
+        assert len(paper.questions) == 90
+
+        assert set(
+            Counter(
+                q.topic_id for q in paper.questions
+            ).values()
+        ) == {9}
+
+        assert max(
+            Counter(
+                q.setter_id for q in paper.questions
+            ).values()
+        ) <= 6
+
+        assert all(
+            q.marks == 1 for q in paper.questions
+        )
+
+
+def test_base_difficulty_profile(base_result):
+
+    papers, _ = base_result
+
+    for paper in papers:
+
+        counts = Counter(
+            (q.topic_id, q.difficulty)
+            for q in paper.questions
+        )
+
+        assert len(counts) == 90
+
+        assert set(counts.values()) == {1}
+
+
+def test_base_reproducibility(bank, base_result):
+
+    assert generate_base_papers(bank) == base_result
+
+
+def test_invalid_base_rejected(base_result):
+
+    papers, _ = base_result
+
+    paper = papers[0]
+
+    bad = replace(
+        paper,
+        questions=tuple(
+            replace(q, setter_id='S01')
+            for q in paper.questions
+        )
+    )
+
+    with pytest.raises(
+        ValueError,
+        match='Setter limit'
+    ):
+        validate_base_paper(bad)
+
+
+def test_invalid_partition_rejected(bank, base_result):
+
+    papers, reserve = base_result
+
+    bad_reserve = [
+        papers[0].questions[0],
+        *reserve[1:]
+    ]
+
+    with pytest.raises(
+        ValueError,
+        match='overlap'
+    ):
+        validate_base_collection(
+            bank,
+            papers,
+            bad_reserve
+        )
+
