@@ -703,5 +703,232 @@ def test_dna_reject_duplicate(variant_result):
 
         build_registry(bad)
 
+from backend.phoenix.recovery import (
+    propose_recovery,
+)
+
+
+@pytest.fixture(scope='module')
+def phoenix_result(variant_result):
+
+    bank, bases, reserve, papers = variant_result
+
+    base_ids = signature(bases[3])
+
+    paper = papers[3]
+
+    blocked = next(
+        q.question_id
+        for q in paper.questions
+        if q.question_id in base_ids
+    )
+
+    result = propose_recovery(
+        bank,
+        bases,
+        reserve,
+        papers,
+        {blocked}
+    )
+
+    return blocked, result
+
+
+def test_phoenix_recovery(
+    variant_result,
+    phoenix_result
+):
+
+    _, _, _, papers = variant_result
+
+    blocked, result = phoenix_result
+
+    assert result['status'] == (
+        'PENDING_AUTHORIZATION'
+    )
+
+    assert result['affected_count'] == sum(
+        blocked in signature(p)
+        for p in papers
+    )
+
+    assert all(
+        blocked not in signature(p)
+        for p in result['proposed_papers']
+    )
+
+    assert result['fairness']['passed']
+
+    assert all(
+        x['spread'] <= 0.5
+        for x in result['fairness']['levels']
+    )
+
+    assert result['registry']['paper_count'] == 500
+
+
+def test_phoenix_versions_and_matching(
+    variant_result,
+    phoenix_result
+):
+
+    _, bases, reserve, papers = variant_result
+
+    blocked, result = phoenix_result
+
+    reserve_ids = {
+        q.question_id for q in reserve
+    }
+
+    bm = {
+        p.paper_id: p for p in bases
+    }
+
+    for old, new in zip(
+        papers,
+        result['proposed_papers']
+    ):
+
+        assert old.version == 1
+
+        if blocked not in signature(old):
+
+            assert new is old
+
+            continue
+
+        assert new.version == old.version + 1
+
+        assert old.paper_id == new.paper_id
+
+        assert old.base_id == new.base_id
+
+        assert 12 <= len(
+            signature(new)
+            - signature(bm[new.base_id])
+        ) <= 15
+
+        for a, b in zip(
+            old.questions,
+            new.questions
+        ):
+
+            assert (
+                a.topic_id,
+                a.difficulty
+            ) == (
+                b.topic_id,
+                b.difficulty
+            )
+
+            if a.question_id == blocked:
+
+                assert b.question_id in reserve_ids
+
+    assert any(
+        c['restored_count'] > 0
+        for c in result['changes']
+    )
+
+
+def test_phoenix_unknown_id(variant_result):
+
+    with pytest.raises(
+        ValueError,
+        match='Invalid compromised'
+    ):
+
+        propose_recovery(
+            *variant_result,
+            {'UNKNOWN'}
+        )
+
+
+def test_phoenix_impossible_recovery(
+    variant_result
+):
+
+    bank, bases, reserve, papers = variant_result
+
+    q = papers[0].questions[0]
+
+    blocked = {
+        x.question_id
+        for x in bank
+        if (
+            x.topic_id,
+            x.difficulty
+        ) == (
+            q.topic_id,
+            q.difficulty
+        )
+    }
+
+    snapshot = tuple(papers)
+
+    with pytest.raises(
+        ValueError,
+        match='No valid recovery'
+    ):
+
+        propose_recovery(
+            *variant_result,
+            blocked
+        )
+
+    assert tuple(papers) == snapshot
+
+    assert all(
+        p.version == 1 for p in papers
+    )
+
+
+def test_phoenix_second_version(
+    variant_result,
+    phoenix_result
+):
+
+    bank, bases, reserve, papers = variant_result
+
+    blocked, result = phoenix_result
+
+    current = result['proposed_papers']
+
+    changed = next(
+        p for p in current
+        if p.version == 2
+    )
+
+    second = next(
+        q.question_id
+        for q in changed.questions
+        if q.question_id in {
+            x.question_id for x in reserve
+        }
+    )
+
+    later = propose_recovery(
+        bank,
+        bases,
+        reserve,
+        current,
+        {blocked, second}
+    )
+
+    assert all(
+        not (
+            signature(p) & {blocked, second}
+        )
+        for p in later['proposed_papers']
+    )
+
+    assert next(
+        p for p in later['proposed_papers']
+        if p.paper_id == changed.paper_id
+    ).version == 3
+
+    assert changed.version == 2
+
+
 
 
