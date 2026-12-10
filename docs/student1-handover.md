@@ -220,3 +220,60 @@ Student 4 must register the generation router in the central FastAPI application
 API tests use simulated authorization. Central application authorization and frontend connectivity require combined verification.
 
 Phoenix endpoints are outside this generation API milestone.
+
+## Phoenix Recovery REST API
+
+### Implemented Endpoints
+
+- GET /api/v1/phoenix/status
+- POST /api/v1/phoenix/propose
+
+### Implementation Files
+
+- backend/phoenix/api_router.py
+- tests/test_phoenix_api.py
+
+### Integration Functions
+
+- build_reviewed_recovery()
+- create_phoenix_router()
+
+### Recovery Proposal Request
+
+```json
+{
+    "case_id": "CASE-001"
+}
+```
+
+### Example Recovery Proposal Response
+
+```json
+{
+    "proposal_id": "PROP-001",
+    "case_id": "CASE-001",
+    "status": "PENDING_AUTHORIZATION",
+    "affected_papers": 32,
+    "fairness_passed": true,
+    "activation_performed": false
+}
+```
+
+The affected paper count depends on the reviewed evidence.
+
+### Security Controls
+
+- Authorization required for both endpoints.
+- Recovery proposals use reviewed forensic evidence.
+- Direct submission of compromised question IDs is rejected.
+- Recovery preparation window enforced by the recovery helper.
+- Examination questions and answer keys excluded from API responses.
+- Automatic activation is disabled.
+
+### Central Integration Requirements
+
+Register the Phoenix router using the shared examination state, reviewed case provider and authorization dependencies.
+
+Secure revision activation, previous release invalidation and persistent proposal storage remain central integration responsibilities.
+
+API tests use simulated authorization and case lookup.
