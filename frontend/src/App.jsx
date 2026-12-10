@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
-
+import Generation from './pages/Generation.jsx'
+import Vault from './pages/Vault.jsx'
+import Centres from './pages/Centres.jsx'
 import {
   BrowserRouter,
   NavLink,
@@ -793,30 +795,42 @@ function DashboardLayout() {
 
         <main className="p-4 sm:p-6 lg:p-8">
 
-          <Routes>
+       <Routes>
 
-            <Route
-              path="/"
-              element={<CommandDashboard />}
-            />
+  <Route
+    path="/"
+    element={<CommandDashboard />}
+  />
 
-            {navigation.slice(1).map((item) => (
+  <Route
+    path="/generation"
+    element={<Generation />}
+  />
 
-              <Route
-                key={item.path}
-                path={item.path}
-                element={<PendingPage title={item.name} />}
-              />
+  <Route
+    path="/vault"
+    element={<Vault />}
+  />
 
-            ))}
+  <Route
+    path="/centres"
+    element={<Centres />}
+  />
 
-            <Route
-              path="*"
-              element={<PendingPage title="Page Not Found" />}
-            />
+  {navigation.slice(4).map((item) => (
+    <Route
+      key={item.path}
+      path={item.path}
+      element={<PendingPage title={item.name} />}
+    />
+  ))}
 
-          </Routes>
+  <Route
+    path="*"
+    element={<PendingPage title="Page Not Found" />}
+  />
 
+</Routes>
           <footer className="mt-10 border-t border-slate-800 py-5 text-center text-xs tracking-widest text-slate-500">
             GHOST PAPER | SYNTAX SQUAD | HACKATHON PROTOTYPE
           </footer>
