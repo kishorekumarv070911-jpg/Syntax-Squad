@@ -1,0 +1,555 @@
+
+"""GHOST PAPER | PHANTOM Demonstration Server."""
+
+import os
+import secrets
+import math
+from time import perf_counter
+
+from datetime import datetime, timedelta, timezone
+
+from fastapi import FastAPI, Depends, HTTPException
+from backend.security.audit_store import GhostAuditStore
+from backend.api.security_audit import install_security_audit
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey
+)
+
+from backend.security.authentication import Role
+from backend.security.ownership import GhostOwnership
+from backend.security.encryption import GhostVault
+from backend.security.secret_sharing import GhostSecretSharing
+from backend.security.time_lock import TrustedTimeService
+from backend.security.secure_release import SecureReleaseEngine
+
+from backend.release.blind_assignment import BlindAssignment
+from backend.release.verifiable_assignment import VerifiableAssignment
+from backend.release.release_manager import ReleaseManager
+
+from backend.offline.blackout_mode import BlackoutMode
+from backend.api.security_routes import build_security_router
+
+
+
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from backend.generation.api_router import build_generation_snapshot, create_generation_router
+from backend.generation.question_bank import generate_question_bank
+from backend.generation.base_papers import generate_base_papers
+from backend.generation.variants import generate_variants
+from backend.generation.signed_dna import build_signed_registry
+from backend.generation.forensic_adapter import build_forensic_snapshot
+
+from backend.generation.integration import (
+    external_paper_id,
+    prepare_initial_batch
+)
+
+from backend.forensics.team_bridge import (
+    build_team_forensic_engines,
+    make_investigator_authorizer
+)
+
+from backend.monitoring.sentinel import SentinelService
+from backend.monitoring.event_schema import (
+    SecurityEvent,
+    EventType,
+    EventOutcome,
+)
+from backend.monitoring.security_audit_bridge import SecurityAuditBridge
+from backend.audit.time_machine import TimeMachine
+from backend.audit.trusted_checkpoint import TrustedCheckpointProvider
+from backend.forensics.api_router import create_forensic_router
+from backend.forensics.case_registry import ForensicCaseRegistry
+from backend.forensics.phoenix_bridge import PhoenixCaseService
+from backend.forensics.team_bridge import make_role_principal_authorizer
+
+
+def build_demo(release_seconds=180, clock=None):
+    """Initialize a synthetic examination environment."""
+
+    if not 10 <= release_seconds <= 21600:
+        raise ValueError("Invalid release countdown")
+
+    clock = clock or (
+        lambda: datetime.now(timezone.utc)
+    )
+
+    context = b"GHOST-PAPER-DEMO-001|version:1"
+    version = 1
+
+    identity = GhostOwnership()
+
+    credentials = {}
+
+    def register(username, role, centre_id=None):
+
+        password = secrets.token_urlsafe(18)
+
+        identity.create_user(
+            username,
+            password,
+            role,
+            centre_id
+        )
+
+        credentials[username] = password
+
+    register("authority", Role.AUTHORITY)
+    register("admin001", Role.CENTRE_ADMIN, "C001")
+    register("admin002", Role.CENTRE_ADMIN, "C002")
+    register("auditor", Role.AUDITOR)
+    register("developer", Role.DEVELOPER)
+
+    trustee_keys = {}
+
+    for i in range(1, 6):
+
+        trustee_id = f"TR{i:02d}"
+
+        register(trustee_id, Role.TRUSTEE)
+
+        trustee_keys[trustee_id] = (
+            Ed25519PrivateKey.generate()
+        )
+
+
+    print("Generating synthetic question bank...", flush=True)
+    generation_start = perf_counter()
+    bank = generate_question_bank()
+
+    print("Generating base papers...", flush=True)
+    bases, reserve = generate_base_papers(bank)
+
+    print("Generating 500 paper variants...", flush=True)
+    variants = generate_variants(bank, bases, reserve)
+    generation_snapshot = build_generation_snapshot(
+        bank, bases, reserve, variants,
+        generation_seconds=perf_counter() - generation_start,
+    )
+
+    print("Signing Paper DNA registry...", flush=True)
+
+    exam_id = "GHOST-PAPER-DEMO-001"
+    dna_key = Ed25519PrivateKey.generate()
+
+    registry = build_signed_registry(
+        variants,
+        exam_id,
+        dna_key
+    )
+
+    snapshot = build_forensic_snapshot(
+        registry,
+        exam_id,
+        dna_key.public_key()
+    )
+
+    print("Initializing forensic engines...", flush=True)
+
+    engines = build_team_forensic_engines(
+        bank,
+        variants,
+        external_paper_id
+    )
+
+    assert len(engines.question_bank) == 3000
+    assert len(engines.paper_registry) == 500
+    assert engines.paper_versions == snapshot["paper_versions"]
+
+    expected = {
+        p["paper_id"]: (
+            set(p["question_ids"]),
+            p["base_family_id"]
+        )
+        for p in snapshot["papers"]
+    }
+
+    actual = {
+        p.paper_id: (
+            set(p.question_ids),
+            p.base_family_id
+        )
+        for p in engines.paper_registry
+    }
+
+    assert actual == expected
+
+    print("Signed forensic registry verified.", flush=True)
+
+
+    release_at = (
+        clock().replace(microsecond=0)
+        + timedelta(seconds=release_seconds)
+    )
+
+    expires_at = release_at + timedelta(hours=3)
+
+    master_secret = GhostVault.generate_key()
+    epoch_key = GhostVault.generate_key()
+
+    shares = GhostSecretSharing.split(master_secret)
+
+    time_service = TrustedTimeService(
+        release_at,
+        epoch_key,
+        clock=clock
+    )
+
+    engine = SecureReleaseEngine(
+        identity,
+        {
+            name: key.public_key()
+            for name, key in trustee_keys.items()
+        },
+        context,
+        time_service
+    )
+
+
+    print("Encrypting actual synthetic papers...", flush=True)
+
+    packages, wrapped_keys = prepare_initial_batch(
+        papers=variants,
+        context=context,
+        release_engine=engine,
+        master_secret=master_secret,
+        epoch_key=epoch_key,
+        vault=GhostVault,
+        blackout=BlackoutMode
+    )
+
+    assert len(packages) == 500
+    assert set(packages) == set(wrapped_keys)
+
+    print("500 encrypted paper packages ready.", flush=True)
+
+    assignment = BlindAssignment(
+        release_at,
+        clock=clock
+    )
+
+    assignment.generate(list(packages))
+
+    assignment_key = Ed25519PrivateKey.generate()
+
+    verifier = VerifiableAssignment(
+        assignment,
+        context,
+        assignment_key
+    )
+
+    # Simulate three independent trustee submissions.
+    # This is demonstration-only key custody.
+
+    for share in shares[:3]:
+
+        trustee_id = share.trustee_id
+
+        token = identity.login(
+            trustee_id,
+            credentials[trustee_id]
+        )
+
+        key = trustee_keys[trustee_id]
+
+        engine.submit_share(
+            token,
+            share,
+            key.sign(engine.approval_message),
+            key.sign(engine.share_message(share))
+        )
+
+        identity.logout(token)
+
+    manager = ReleaseManager(
+        identity=identity,
+        engine=engine,
+        assignment=assignment,
+        verifier=verifier,
+        assignment_public_key=assignment_key.public_key(),
+        qr_signing_key=Ed25519PrivateKey.generate(),
+        context=context,
+        version=version,
+        packages=packages,
+        wrapped_keys=wrapped_keys,
+        expires_at=expires_at,
+        clock=clock
+    )
+
+    app = FastAPI(
+        title="GHOST PAPER - PHANTOM Protocol",
+        description=(
+            "Secure Examination Distribution System. "
+            "Synthetic demonstration environment only."
+        ),
+        version="1.0.0"
+    )
+
+    app.include_router(
+        build_security_router(
+            identity,
+            engine,
+            manager
+        )
+    )
+
+    app.include_router(create_generation_router(
+        snapshot_provider=lambda: generation_snapshot,
+        authorize=make_investigator_authorizer(identity, Role.AUDITOR),
+    ))
+
+    runtime_directory = TemporaryDirectory(
+        prefix="phantom-integration-"
+    )
+
+    app.state.runtime_directory = runtime_directory
+
+    db_path = (
+        Path(runtime_directory.name)
+        / "security_events.db"
+    )
+
+    audit_store = GhostAuditStore(db_path)
+    sentinel = SentinelService(db_path)
+    log_id = "PHANTOM-" + secrets.token_hex(16)
+
+    time_machine = TimeMachine(
+        db_path,
+        log_id=log_id
+    )
+
+    app.state.audit_database_path = db_path
+    app.state.audit_log_id = log_id
+
+    checkpoint_path = os.getenv("GHOST_AUDIT_CHECKPOINT")
+    public_key_path = os.getenv("GHOST_AUDIT_PUBLIC_KEY")
+    fingerprint = os.getenv("GHOST_AUDIT_KEY_FINGERPRINT")
+
+    checkpoint_provider = None
+
+    configuration = (
+        checkpoint_path,
+        public_key_path,
+        fingerprint
+    )
+
+    if any(configuration):
+
+        if not all(configuration):
+            raise ValueError(
+                "Incomplete trusted checkpoint configuration"
+            )
+
+        checkpoint_provider = TrustedCheckpointProvider(
+            checkpoint_path,
+            public_key_path,
+            fingerprint
+        )
+
+        print("Trusted checkpoint provider enabled.")
+
+    else:
+
+        print("Trusted checkpoint provider not configured.")
+
+    print("Audit database:", db_path)
+    print("Audit log ID:", log_id)
+
+
+    audit_bridge = SecurityAuditBridge(
+        audit_store,
+        sentinel
+    )
+
+    install_security_audit(
+        app,
+        identity,
+        engine,
+        audit_bridge
+    )
+
+    case_registry = ForensicCaseRegistry()
+
+    app.state.forensic_case_registry = case_registry
+
+    auditor_authorizer = make_role_principal_authorizer(
+        identity,
+        Role.AUDITOR
+    )
+
+    def authenticated_reviewer(
+        principal=Depends(auditor_authorizer)
+    ):
+        return principal.username
+
+    app.include_router(
+        create_forensic_router(
+            sentinel=sentinel,
+            engines=engines,
+            time_machine=time_machine,
+            authorize=make_investigator_authorizer(
+                identity,
+                Role.AUDITOR
+            ),
+            checkpoint_provider=checkpoint_provider,
+            summary_path="/security/forensic-summary",
+            case_registry=case_registry,
+            reviewer_authorize=authenticated_reviewer
+        )
+    )
+
+    def recovery_clock():
+        return math.floor(
+            (clock() - release_at).total_seconds()
+        )
+
+    phoenix_service = PhoenixCaseService(
+        registry=case_registry,
+        bank=bank,
+        bases=bases,
+        reserve=reserve,
+        papers=variants,
+        clock=recovery_clock
+    )
+
+    app.state.phoenix_service = phoenix_service
+
+    def audited_recovery_proposal(case_id, principal):
+
+        case = case_registry.get(case_id)
+
+        def record(event_type, outcome, description):
+
+            sentinel.record_event(
+                SecurityEvent(
+                    event_type=event_type,
+                    actor_id=principal.username,
+                    actor_role="AUTHORITY",
+                    resource_id=case.case_id if case else None,
+                    outcome=outcome,
+                    description=description
+                )
+            )
+
+        try:
+
+            result = phoenix_service.propose(
+                case_id,
+                principal
+            )
+
+        except HTTPException as error:
+
+            if error.status_code == 409:
+
+                record(
+                    EventType.PHOENIX_PROPOSAL_DENIED,
+                    EventOutcome.DENIED,
+                    "Recovery proposal rejected by policy."
+                )
+
+            raise
+
+        if result is None:
+
+            record(
+                EventType.PHOENIX_PROPOSAL_DENIED,
+                EventOutcome.DENIED,
+                "Reviewed recovery case unavailable."
+            )
+
+        elif result["status"] == "PENDING_AUTHORIZATION":
+
+            audit_store.record_event(
+                actor_id=principal.username,
+                actor_role=principal.role.value,
+                event_type="PHOENIX_PROPOSAL_PREPARED",
+                risk_level="MEDIUM",
+                reason="Pending proposal " + result["proposal_id"],
+                status="SUCCESS"
+            )
+
+            record(
+                EventType.PHOENIX_PROPOSAL_PREPARED,
+                EventOutcome.SUCCESS,
+                "Pending recovery proposal returned. "
+                "No paper activation performed."
+            )
+
+        return result
+
+    print("Security audit bridge connected.", flush=True)
+    print("Forensic API routes registered.", flush=True)
+
+    @app.get("/")
+    def system_status():
+
+        return {
+            "project": "GHOST PAPER",
+            "protocol": "PHANTOM",
+            "version": "1.0.0",
+            "environment": "DEMONSTRATION",
+            "status": "OPERATIONAL",
+            "encrypted_packages": len(packages),
+            "assigned_centres": assignment.get_status()[
+                "assigned_centres"
+            ],
+            "scheduled_release": release_at.isoformat()
+        }
+
+
+    from backend.phoenix.lifecycle import install_phoenix_lifecycle
+
+    install_phoenix_lifecycle(
+        app, identity, bank, bases, reserve,
+        variants, engines, release_at,
+        clock, audit_store, version,
+        case_registry=case_registry,
+        phoenix_service=phoenix_service,
+        sentinel=sentinel,
+        propose_for_case=audited_recovery_proposal
+    )
+
+    print("Phoenix lifecycle registered.", flush=True)
+
+    return app, credentials, release_at
+
+
+def create_app():
+
+    seconds = int(
+        os.getenv("GHOST_DEMO_RELEASE_SECONDS", "180")
+    )
+
+    app, credentials, release_at = build_demo(seconds)
+
+    print("\n" + "=" * 55)
+    print(" GHOST PAPER | PHANTOM PROTOCOL")
+    print(" SECURE EXAMINATION DISTRIBUTION SYSTEM")
+    print("=" * 55)
+
+    print("Environment: SYNTHETIC DEMO")
+    print("Encrypted packages: 500")
+    print("Assigned centres: 500")
+    print("Simulated trustee approvals: 3/5")
+    print("Release time UTC:", release_at.isoformat())
+
+    print("\nTEMPORARY LOCAL DEMO CREDENTIALS")
+
+    for username in [
+        "authority",
+        "admin001",
+        "admin002",
+        "auditor",
+        "developer"
+    ]:
+        print(f"{username}: {credentials[username]}")
+
+    print("\nAPI: http://127.0.0.1:8000")
+    print("Documentation: http://127.0.0.1:8000/docs")
+    print("=" * 55 + "\n")
+
+    return app

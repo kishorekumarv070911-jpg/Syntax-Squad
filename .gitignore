@@ -1,0 +1,88 @@
+<<<<<<< HEAD
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Python virtual environments
+.venv/
+venv/
+env/
+
+# Frontend
+node_modules/
+dist/
+.vite/
+
+# Environment variables
+=======
+# Python cache
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+
+# Sensitive configuration
+>>>>>>> origin/feature/secure-release
+.env
+.env.*
+!.env.example
+
+<<<<<<< HEAD
+# Databases
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Security and private files
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+keys/
+credentials/
+private/
+private_papers/
+
+# Generated examination data
+data/runtime/
+data/generated/
+data/encrypted/
+data/releases/
+
+# Logs and temporary files
+*.log
+logs/
+temp/
+tmp/
+
+# IDE files
+.vscode/
+.idea/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini
+=======
+# Local databases
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Log files
+*.log
+>>>>>>> origin/feature/secure-release
