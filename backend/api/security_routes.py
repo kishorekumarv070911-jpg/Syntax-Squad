@@ -193,6 +193,12 @@ def build_security_router(
                 request.centre_id
             )
 
+        except PermissionError:
+            raise HTTPException(
+                status_code=403,
+                detail="QR issuance denied"
+            ) from None
+
         except ValueError:
             raise HTTPException(
                 status_code=400,

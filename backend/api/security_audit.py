@@ -25,7 +25,10 @@ def install_security_audit(app, identity, engine, store, sentinel=None):
         "/api/release/qr": "QR_ISSUANCE",
         "/api/release/authorize": "PAPER_RELEASE",
         "/api/ownership/revoke": "ACCESS_REVOCATION",
-        "/api/ownership/transfer": "OWNERSHIP_TRANSFER"
+        "/api/ownership/transfer": "OWNERSHIP_TRANSFER",
+        "/api/phoenix/activate": "PHOENIX_ACTIVATION",
+        "/api/phoenix/assign": "PHOENIX_ASSIGNMENT",
+        "/api/phoenix/suspend": "PHOENIX_SUSPENSION"
     }
 
     @app.middleware("http")
@@ -62,6 +65,37 @@ def install_security_audit(app, identity, engine, store, sentinel=None):
             except PermissionError:
                 pass
 
+        # Require an audit intent before sensitive mutations.
+        # Emergency suspension must remain available during
+        # an audit storage outage.
+
+        if (
+            actor_role == "authority"
+            and path in {
+                "/api/phoenix/activate",
+                "/api/phoenix/assign"
+            }
+        ):
+            try:
+                await run_in_threadpool(
+                    store.record_event,
+                    actor_id=actor_id,
+                    actor_role=actor_role,
+                    event_type=monitored_routes[path] + "_INTENT",
+                    risk_level="HIGH",
+                    reason="Authorized recovery operation requested",
+                    status="PENDING"
+                )
+            except sqlite3.Error:
+                logger.error("Recovery audit storage unavailable")
+
+                return JSONResponse(
+                    status_code=503,
+                    content={
+                        "detail": "Audit service unavailable"
+                    }
+                )
+
         response = await call_next(request)
 
         actor_id, actor_role = getattr(
@@ -80,6 +114,18 @@ def install_security_audit(app, identity, engine, store, sentinel=None):
             risk = "LOW"
             status = "SUCCESS"
             reason = "Authorized operation completed"
+
+            if path.startswith("/api/phoenix/"):
+                revision = getattr(
+                    request.state,
+                    "phoenix_revision",
+                    None
+                )
+
+                if type(revision) is int:
+                    reason += f"; active revision {revision}"
+
+                risk = "HIGH"
 
         elif code >= 500:
 
