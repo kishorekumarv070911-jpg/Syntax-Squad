@@ -15,6 +15,8 @@ export default function Operations() {
   const [result, setResult] = useState(null);
   const [audit, setAudit] = useState(null);
   const [verification, setVerification] = useState(null);
+  const [canaryResult, setCanaryResult] = useState(null);
+  const [phoenixStatus, setPhoenixStatus] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -129,6 +131,8 @@ export default function Operations() {
         setResult(null);
         setAudit(null);
         setVerification(null);
+        setCanaryResult(null);
+        setPhoenixStatus(null);
         setQuestions("");
       }
     });
@@ -210,6 +214,73 @@ export default function Operations() {
               Logout
             </button>
           </div>
+
+
+          <section className={card}>
+            <h2 className="text-xl font-bold text-cyan-400 mb-3">
+              Ghost Bait & Phoenix Recovery
+            </h2>
+
+            <p className="text-slate-400 mb-4">
+              Controlled synthetic security demonstration
+            </p>
+
+            <div className="flex flex-wrap gap-3">
+              <button
+                className={button}
+                disabled={busy}
+                onClick={() => run(async () => {
+                  const data = await apiRequest(
+                    "/security/canaries", { token }
+                  );
+
+                  if (!data.synthetic_only || !data.decoys?.length) {
+                    throw new Error("Synthetic decoys unavailable");
+                  }
+
+                  const result = await apiRequest(
+                    "/security/canaries/simulate", {
+                      method: "POST",
+                      token,
+                      body: {
+                        resource_id: data.decoys[0].resource_id
+                      }
+                    }
+                  );
+
+                  setCanaryResult(result);
+                  setAlerts(await phantomApi.alerts(token));
+                  setAudit(await phantomApi.auditTimeline(token));
+                })}
+              >
+                Simulate Ghost Bait
+              </button>
+
+              <button
+                className={button}
+                disabled={busy}
+                onClick={() => run(async () => {
+                  setPhoenixStatus(await apiRequest(
+                    "/phoenix/status", { token }
+                  ));
+                })}
+              >
+                Verify Phoenix Recovery
+              </button>
+            </div>
+
+            {canaryResult && (
+              <pre className="mt-4 p-4 bg-slate-950 rounded-lg overflow-auto text-xs">
+                {JSON.stringify(canaryResult, null, 2)}
+              </pre>
+            )}
+
+            {phoenixStatus && (
+              <pre className="mt-4 p-4 bg-slate-950 rounded-lg overflow-auto text-xs">
+                {JSON.stringify(phoenixStatus, null, 2)}
+              </pre>
+            )}
+          </section>
 
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             {[

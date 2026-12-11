@@ -7,7 +7,7 @@ from time import perf_counter
 
 from datetime import datetime, timedelta, timezone
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Depends, Response
 from backend.security.audit_store import GhostAuditStore
 from backend.api.security_audit import install_security_audit
 
@@ -52,21 +52,82 @@ from backend.forensics.team_bridge import (
 )
 
 from backend.monitoring.sentinel import SentinelService
+
+from backend.monitoring.event_schema import (
+    SecurityEvent,
+    EventType,
+    EventOutcome
+)
 from backend.monitoring.security_audit_bridge import SecurityAuditBridge
 from backend.audit.time_machine import TimeMachine
 from backend.audit.trusted_checkpoint import TrustedCheckpointProvider
+
+from backend.phoenix.demo_startup import prepare_demo_proposal
+
+from backend.phoenix.release_batch import (
+    prepare_recovery_batch,
+    check_recovery_window
+)
 from backend.forensics.api_router import create_forensic_router
 
 
-def build_demo(release_seconds=180, clock=None):
+def build_demo(
+    release_seconds=180,
+    clock=None,
+    *,
+    phoenix_demo=False,
+    advance_to_assignment=None
+):
     """Initialize a synthetic examination environment."""
 
-    if not 10 <= release_seconds <= 21600:
+    if phoenix_demo:
+
+        if not 1801 <= release_seconds <= 21600:
+            raise ValueError(
+                "Phoenix requires an open recovery preparation window"
+            )
+
+    elif not 10 <= release_seconds <= 1800:
         raise ValueError("Invalid release countdown")
 
-    clock = clock or (
-        lambda: datetime.now(timezone.utc)
-    )
+    if phoenix_demo and clock is None:
+
+        from time import monotonic
+
+        anchor = [datetime.now(timezone.utc)]
+        started = [monotonic()]
+
+        def clock():
+
+            return anchor[0] + timedelta(
+                seconds=monotonic() - started[0]
+            )
+
+        def advance_to_assignment(release_at):
+
+            anchor[0] = max(
+                clock(),
+                release_at - timedelta(minutes=29)
+            )
+
+            started[0] = monotonic()
+
+        print(
+            "Phoenix synthetic simulation clock enabled.",
+            flush=True
+        )
+
+    elif phoenix_demo and advance_to_assignment is None:
+
+        raise ValueError(
+            "Custom Phoenix clock requires explicit phase transition"
+        )
+
+    else:
+
+        clock = clock or (
+            lambda: datetime.now(timezone.utc)
+        )
 
     context = b"GHOST-PAPER-DEMO-001|version:1"
     version = 1
@@ -116,14 +177,54 @@ def build_demo(release_seconds=180, clock=None):
 
     print("Generating 500 paper variants...", flush=True)
     variants = generate_variants(bank, bases, reserve)
+
+    print("Signing Paper DNA registry...", flush=True)
+
+    exam_id = "GHOST-PAPER-DEMO-001"
+
+    phoenix_proposal = None
+
+    phoenix_status = {
+        "status": "DISABLED"
+    }
+
+    if phoenix_demo:
+
+        release_at = (
+            clock().replace(microsecond=0)
+            + timedelta(seconds=release_seconds)
+        )
+
+        def recovery_clock():
+
+            return int(
+                (clock() - release_at).total_seconds()
+            )
+
+        check_recovery_window(recovery_clock)
+
+        print(
+            "Preparing authorized synthetic Phoenix proposal...",
+            flush=True
+        )
+
+        phoenix_proposal = prepare_demo_proposal(
+            bank,
+            bases,
+            reserve,
+            variants,
+            exam_id
+        )
+
+        variants = phoenix_proposal["papers"]
+
+        check_recovery_window(recovery_clock)
+
     generation_snapshot = build_generation_snapshot(
         bank, bases, reserve, variants,
         generation_seconds=perf_counter() - generation_start,
     )
 
-    print("Signing Paper DNA registry...", flush=True)
-
-    exam_id = "GHOST-PAPER-DEMO-001"
     dna_key = Ed25519PrivateKey.generate()
 
     registry = build_signed_registry(
@@ -171,10 +272,12 @@ def build_demo(release_seconds=180, clock=None):
     print("Signed forensic registry verified.", flush=True)
 
 
-    release_at = (
-        clock().replace(microsecond=0)
-        + timedelta(seconds=release_seconds)
-    )
+    if not phoenix_demo:
+
+        release_at = (
+            clock().replace(microsecond=0)
+            + timedelta(seconds=release_seconds)
+        )
 
     expires_at = release_at + timedelta(hours=3)
 
@@ -189,33 +292,101 @@ def build_demo(release_seconds=180, clock=None):
         clock=clock
     )
 
-    engine = SecureReleaseEngine(
-        identity,
-        {
-            name: key.public_key()
-            for name, key in trustee_keys.items()
-        },
-        context,
-        time_service
-    )
+    def make_release_engine(release_context):
 
+        return SecureReleaseEngine(
+            identity,
+            {
+                name: key.public_key()
+                for name, key in trustee_keys.items()
+            },
+            release_context,
+            time_service
+        )
 
-    print("Encrypting actual synthetic papers...", flush=True)
+    if phoenix_demo:
 
-    packages, wrapped_keys = prepare_initial_batch(
-        papers=variants,
-        context=context,
-        release_engine=engine,
-        master_secret=master_secret,
-        epoch_key=epoch_key,
-        vault=GhostVault,
-        blackout=BlackoutMode
-    )
+        batch = prepare_recovery_batch(
+            approval=phoenix_proposal["approval"],
+            signature=phoenix_proposal["signature"],
+            authority_public_key=(
+                phoenix_proposal["authority_public_key"]
+            ),
+            current_revision=version,
+            clock=recovery_clock,
+            make_release_engine=make_release_engine,
+            master_secret=master_secret,
+            epoch_key=epoch_key,
+            vault=GhostVault,
+            blackout=BlackoutMode
+        )
+
+        if batch["status"] != "PREPARED_NOT_ACTIVE":
+            raise ValueError("Unexpected recovery batch status")
+
+        if batch["paper_versions"] != engines.paper_versions:
+            raise ValueError("Recovery forensic version mismatch")
+
+        context = batch["context"]
+        version = batch["release_revision"]
+        engine = batch["release_engine"]
+        packages = batch["packages"]
+        wrapped_keys = batch["wrapped_keys"]
+
+        phoenix_status = {
+            "status": "INITIALIZED_FROM_AUTHORIZED_DEMO_BATCH",
+            "approval": "SIMULATED_AUTHORITY_SIGNATURE",
+            "release_revision": version,
+            "affected_count": batch["affected_count"],
+            "paper_count": batch["paper_count"]
+        }
+
+        print("Phoenix recovery batch verified.", flush=True)
+        print("Release revision:", version)
+        print("Affected papers:", batch["affected_count"])
+
+    else:
+
+        engine = make_release_engine(context)
+
+        packages, wrapped_keys = prepare_initial_batch(
+            papers=variants,
+            context=context,
+            release_engine=engine,
+            master_secret=master_secret,
+            epoch_key=epoch_key,
+            vault=GhostVault,
+            blackout=BlackoutMode
+        )
 
     assert len(packages) == 500
     assert set(packages) == set(wrapped_keys)
 
     print("500 encrypted paper packages ready.", flush=True)
+
+    if phoenix_demo:
+
+        check_recovery_window(recovery_clock)
+
+        print(
+            "Phoenix preparation completed before assignment window.",
+            flush=True
+        )
+
+        advance_to_assignment(release_at)
+
+        if not (
+            release_at - timedelta(minutes=30)
+            <= clock() < release_at
+        ):
+            raise PermissionError(
+                "Invalid simulated assignment phase"
+            )
+
+        print(
+            "Synthetic clock advanced to assignment phase.",
+            flush=True
+        )
 
     assignment = BlindAssignment(
         release_at,
@@ -305,6 +476,26 @@ def build_demo(release_seconds=180, clock=None):
 
     audit_store = GhostAuditStore(db_path)
     sentinel = SentinelService(db_path)
+
+    if phoenix_demo:
+
+        sentinel.record_event(
+            SecurityEvent(
+                timestamp=datetime.now(timezone.utc),
+                event_type=EventType.PHOENIX_RECOVERY_PREPARED,
+                actor_id="PHOENIX_DEMO",
+                actor_role="system",
+                outcome=EventOutcome.SUCCESS,
+                description=(
+                    "Synthetic authority-approved recovery batch "
+                    "initialized before assignment. "
+                    f"Release revision: {version}. "
+                    f"Affected papers: {phoenix_status['affected_count']}. "
+                    "Authority signature and examination clock simulated."
+                )
+            )
+        )
+
     log_id = "PHANTOM-" + secrets.token_hex(16)
 
     time_machine = TimeMachine(
@@ -379,6 +570,29 @@ def build_demo(release_seconds=180, clock=None):
     print("Security audit bridge connected.", flush=True)
     print("Forensic API routes registered.", flush=True)
 
+    phoenix_authorizer = make_investigator_authorizer(
+        identity,
+        Role.AUDITOR
+    )
+
+    @app.get(
+        "/api/phoenix/status",
+        dependencies=[Depends(phoenix_authorizer)]
+    )
+    def get_phoenix_status(response: Response):
+
+        response.headers["Cache-Control"] = "no-store"
+
+        return {
+            **phoenix_status,
+            "release_revision": version,
+            "execution_mode": (
+                "SYNTHETIC_STARTUP"
+                if phoenix_demo else "DISABLED"
+            ),
+            "live_execution_supported": False
+        }
+
     @app.get("/")
     def system_status():
 
@@ -389,12 +603,13 @@ def build_demo(release_seconds=180, clock=None):
             "environment": "DEMONSTRATION",
             "status": "OPERATIONAL",
             "encrypted_packages": len(packages),
+            "release_revision": version,
+            "phoenix_recovery": phoenix_status,
             "assigned_centres": assignment.get_status()[
                 "assigned_centres"
             ],
             "scheduled_release": release_at.isoformat()
         }
-
 
     from backend.phoenix.lifecycle import install_phoenix_lifecycle
 
@@ -411,11 +626,21 @@ def build_demo(release_seconds=180, clock=None):
 
 def create_app():
 
-    seconds = int(
-        os.getenv("GHOST_DEMO_RELEASE_SECONDS", "180")
+    phoenix_demo = (
+        os.getenv("GHOST_PHOENIX_DEMO", "0") == "1"
     )
 
-    app, credentials, release_at = build_demo(seconds)
+    seconds = int(
+        os.getenv(
+            "GHOST_DEMO_RELEASE_SECONDS",
+            "3600" if phoenix_demo else "180"
+        )
+    )
+
+    app, credentials, release_at = build_demo(
+        seconds,
+        phoenix_demo=phoenix_demo
+    )
 
     print("\n" + "=" * 55)
     print(" GHOST PAPER | PHANTOM PROTOCOL")
