@@ -1,7 +1,5 @@
-import PhantomGenerationPage from './pages/Generation.jsx'
-import PhantomOperationsPage from './pages/Operations.jsx'
 import { useEffect, useState } from 'react'
-import Operations from "./pages/Operations";
+import Operations from "./pages/Operations.jsx";
 import Generation from './pages/Generation.jsx'
 import Vault from './pages/Vault.jsx'
 import Centres from './pages/Centres.jsx'
@@ -205,7 +203,7 @@ function StatCard({ title, value, subtitle, icon: Icon }) {
       </div>
 
       <h2 className="mt-4 text-3xl font-bold text-white">
-        {value ?? 'â€”'}
+        {value ?? '—'}
       </h2>
 
       <p className="mt-2 text-xs text-slate-500">
@@ -340,12 +338,12 @@ function CommandDashboard() {
 
   const timeline = [
     {
-      time: 'T âˆ’ 6 HOURS',
+      time: 'T − 6 HOURS',
       title: 'Generation & Encryption',
       description: 'Generate, validate and encrypt examination papers.',
     },
     {
-      time: 'T âˆ’ 30 MINUTES',
+      time: 'T − 30 MINUTES',
       title: 'Blind Assignment',
       description: 'Prepare verifiable centre assignments.',
     },
@@ -646,7 +644,7 @@ function CommandDashboard() {
         <SectionCard title="Examination Release Timeline">
 
           <p className="mb-5 text-xs text-amber-400">
-            Planned schedule â€” simulated clock not integrated
+            Planned schedule — simulated clock not integrated
           </p>
 
           <div className="space-y-5">
@@ -798,48 +796,21 @@ function DashboardLayout() {
 
         <main className="p-4 sm:p-6 lg:p-8">
 
-       <Routes>
-{/* PHANTOM_FINAL_ROUTES */}
-<Route path="/generation" element={<PhantomGenerationPage />} />
-<Route path="/paper-generation" element={<PhantomGenerationPage />} />
-<Route path="/audit" element={<PhantomOperationsPage />} />
-<Route path="/forensics" element={<PhantomOperationsPage />} />
-<Route path="/monitoring" element={<PhantomOperationsPage />} />
-<Route path="/operations" element={<PhantomOperationsPage />} />
-<Route path="/phoenix" element={<PhantomOperationsPage />} />
-
-
-  <Route
-    path="/"
-    element={<CommandDashboard />}
-  />
-
+       
+<Routes>
+  <Route path="/" element={<CommandDashboard />} />
+  <Route path="/generation" element={<Generation />} />
+  <Route path="/paper-generation" element={<Generation />} />
+  <Route path="/vault" element={<Vault />} />
+  <Route path="/centres" element={<Centres />} />
   <Route path="/operations" element={<Operations />} />
-
-  <Route
-    path="/vault"
-    element={<Vault />}
-  />
-
-  <Route
-    path="/centres"
-    element={<Centres />}
-  />
-
-  {navigation.slice(4).map((item) => (
-    <Route
-      key={item.path}
-      path={item.path}
-      element={<PendingPage title={item.name} />}
-    />
-  ))}
-
-  <Route
-    path="*"
-    element={<PendingPage title="Page Not Found" />}
-  />
-
+  <Route path="/monitoring" element={<Operations />} />
+  <Route path="/forensics" element={<Operations />} />
+  <Route path="/phoenix" element={<Operations />} />
+  <Route path="/audit" element={<Operations />} />
+  <Route path="*" element={<PendingPage title="Page Not Found" />} />
 </Routes>
+
           <footer className="mt-10 border-t border-slate-800 py-5 text-center text-xs tracking-widest text-slate-500">
             GHOST PAPER | SYNTAX SQUAD | HACKATHON PROTOTYPE
           </footer>

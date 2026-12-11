@@ -3,6 +3,7 @@
 
 import os
 import secrets
+from time import perf_counter
 
 from datetime import datetime, timedelta, timezone
 
@@ -33,6 +34,7 @@ from backend.api.security_routes import build_security_router
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from backend.generation.api_router import build_generation_snapshot, create_generation_router
 from backend.generation.question_bank import generate_question_bank
 from backend.generation.base_papers import generate_base_papers
 from backend.generation.variants import generate_variants
@@ -106,6 +108,7 @@ def build_demo(release_seconds=180, clock=None):
 
 
     print("Generating synthetic question bank...", flush=True)
+    generation_start = perf_counter()
     bank = generate_question_bank()
 
     print("Generating base papers...", flush=True)
@@ -113,6 +116,10 @@ def build_demo(release_seconds=180, clock=None):
 
     print("Generating 500 paper variants...", flush=True)
     variants = generate_variants(bank, bases, reserve)
+    generation_snapshot = build_generation_snapshot(
+        bank, bases, reserve, variants,
+        generation_seconds=perf_counter() - generation_start,
+    )
 
     print("Signing Paper DNA registry...", flush=True)
 
@@ -279,6 +286,11 @@ def build_demo(release_seconds=180, clock=None):
             manager
         )
     )
+
+    app.include_router(create_generation_router(
+        snapshot_provider=lambda: generation_snapshot,
+        authorize=make_investigator_authorizer(identity, Role.AUDITOR),
+    ))
 
     runtime_directory = TemporaryDirectory(
         prefix="phantom-integration-"
