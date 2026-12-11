@@ -142,3 +142,64 @@ def make_investigator_authorizer(
         return True
 
     return authorize
+
+def make_role_principal_authorizer(identity, required_role):
+    """Return an authenticated principal with the required role."""
+
+    bearer = HTTPBearer(auto_error=False)
+
+    def authorize(
+        credentials: HTTPAuthorizationCredentials
+        | None = Depends(bearer)
+    ):
+
+        headers = {"Cache-Control": "no-store"}
+
+        if credentials is None:
+            raise HTTPException(
+                status_code=401,
+                detail="Authentication required",
+                headers={
+                    **headers,
+                    "WWW-Authenticate": "Bearer"
+                }
+            )
+
+        token = credentials.credentials
+
+        try:
+            identity.authenticate(token)
+
+        except PermissionError:
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid or expired session",
+                headers={
+                    **headers,
+                    "WWW-Authenticate": "Bearer"
+                }
+            ) from None
+
+        try:
+            principal = identity.require_role(
+                token,
+                {required_role}
+            )
+
+        except PermissionError:
+            raise HTTPException(
+                status_code=403,
+                detail="Required role missing",
+                headers=headers
+            ) from None
+
+        if principal.role != required_role:
+            raise HTTPException(
+                status_code=403,
+                detail="Access denied",
+                headers=headers
+            )
+
+        return principal
+
+    return authorize
