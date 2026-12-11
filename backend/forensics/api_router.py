@@ -18,6 +18,7 @@ from pydantic import (
 )
 
 from backend.monitoring.sentinel import SentinelService
+from backend.monitoring.canary import CanaryService
 
 from backend.monitoring.event_schema import (
     EventType,
@@ -58,6 +59,16 @@ class ReviewRequest(BaseModel):
     reviewed_question_ids: list[str] = Field(
         min_length=1,
         max_length=90
+    )
+
+
+class CanarySimulationRequest(BaseModel):
+
+    model_config = ConfigDict(extra="forbid")
+
+    resource_id: str = Field(
+        min_length=1,
+        max_length=100
     )
 
 
@@ -112,6 +123,50 @@ def create_forensic_router(
             Depends(require_investigator)
         ]
     )
+
+
+    canary = CanaryService(sentinel)
+
+    @router.get("/security/canaries")
+    def list_canaries():
+
+        return {
+            "synthetic_only": True,
+            "decoys": canary.list_decoys()
+        }
+
+
+    @router.post("/security/canaries/simulate")
+    def simulate_canary(request: CanarySimulationRequest):
+
+        try:
+
+            alert = canary.simulate_interaction(
+                resource_id=request.resource_id,
+                actor_id="SYNTHETIC_CANARY_ACTOR",
+                actor_role="simulation",
+                simulated_authorized=False
+            )
+
+        except (KeyError, ValueError):
+
+            raise HTTPException(
+                status_code=404,
+                detail="Synthetic decoy not found."
+            )
+
+        if alert is None:
+
+            raise HTTPException(
+                status_code=404,
+                detail="Synthetic decoy event unavailable."
+            )
+
+        return {
+            "status": "SIMULATED_CANARY_TRIGGERED",
+            "synthetic_only": True,
+            "alert": alert.model_dump(mode="json")
+        }
 
 
     @router.get(summary_path)
