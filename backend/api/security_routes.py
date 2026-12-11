@@ -8,6 +8,8 @@ from fastapi import (
     Response
 )
 from fastapi import Request
+import base64
+from backend.release.ghost_qr import GhostQR
 
 from fastapi.security import (
     HTTPBearer,
@@ -178,7 +180,8 @@ def build_security_router(
     def issue_qr(
         request: QRRequest,
         response: Response,
-        token: str = Depends(current_session)
+        token: str = Depends(current_session),
+        include_image: bool = False
     ):
 
         require_roles(token, {Role.AUTHORITY})
@@ -190,6 +193,12 @@ def build_security_router(
                 request.centre_id
             )
 
+        except PermissionError:
+            raise HTTPException(
+                status_code=403,
+                detail="QR issuance denied"
+            ) from None
+
         except ValueError:
             raise HTTPException(
                 status_code=400,
@@ -198,12 +207,19 @@ def build_security_router(
 
         response.headers["Cache-Control"] = "no-store"
 
-        return {
+        result = {
             "centre_id": request.centre_id,
             "qr_token": qr_token,
             "size_bytes": len(qr_token.encode("ascii")),
             "status": "ISSUED"
         }
+
+        if include_image:
+            result["qr_png_base64"] = base64.b64encode(
+                GhostQR.generate_png(qr_token)
+            ).decode("ascii")
+
+        return result
 
     @router.post("/release/authorize")
     def authorize_release(
@@ -236,6 +252,16 @@ def build_security_router(
                 "X-Content-Type-Options": "nosniff"
             }
         )
+
+
+    @router.get("/ownership/status")
+    def ownership_status(
+        response: Response,
+        token: str = Depends(current_session)
+    ):
+        require_roles(token, {Role.AUTHORITY})
+        response.headers["Cache-Control"] = "no-store"
+        return identity.get_ownership_status(token)
 
     @router.post("/ownership/revoke")
     def revoke_access(

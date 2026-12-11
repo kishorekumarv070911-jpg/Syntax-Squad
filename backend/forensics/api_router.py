@@ -1,4 +1,5 @@
 
+from dataclasses import asdict
 from datetime import datetime
 from typing import Annotated
 
@@ -21,6 +22,8 @@ from backend.monitoring.canary import CanaryService
 
 from backend.monitoring.event_schema import (
     EventType,
+    EventOutcome,
+    SecurityEvent,
     RiskLevel,
 )
 
@@ -49,6 +52,16 @@ class LeakRequest(BaseModel):
     )
 
 
+class ReviewRequest(BaseModel):
+
+    model_config = ConfigDict(extra="forbid")
+
+    reviewed_question_ids: list[str] = Field(
+        min_length=1,
+        max_length=90
+    )
+
+
 class CanarySimulationRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
@@ -70,8 +83,16 @@ def create_forensic_router(
     time_machine: TimeMachine,
     authorize=deny_access,
     checkpoint_provider=None,
-    summary_path="/security/summary"
+    summary_path="/security/summary",
+    case_registry=None,
+    reviewer_authorize=None
 ) -> APIRouter:
+
+    if case_registry is not None:
+        if not callable(reviewer_authorize):
+            raise ValueError(
+                "Authenticated reviewer dependency required"
+            )
 
     def require_investigator(
         response: Response,
@@ -166,8 +187,16 @@ def create_forensic_router(
 
     @router.post("/forensics/analyze")
     def analyze_leak(
-        request: LeakRequest
+        request: LeakRequest,
+        reviewer=Depends(reviewer_authorize or deny_access)
     ):
+
+        if case_registry is not None:
+            if not isinstance(reviewer, str) or not reviewer.strip():
+                raise HTTPException(
+                    status_code=403,
+                    detail="Authenticated investigator required"
+                )
 
         leak = engines.leak_detector.analyze_leak(
             request.submitted_questions
@@ -207,7 +236,41 @@ def create_forensic_router(
                 "reason": result.reason
             })
 
+        case = None
+
+        if case_registry is not None:
+            if leak.matched_question_ids:
+                try:
+                    case = case_registry.create(
+                        leak.matched_question_ids
+                    )
+                except RuntimeError:
+                    raise HTTPException(
+                        status_code=503,
+                        detail="Investigation capacity reached"
+                    ) from None
+
+        if case is not None:
+
+            sentinel.record_event(
+                SecurityEvent(
+                    event_type=EventType.FORENSIC_CASE_CREATED,
+                    actor_id=reviewer,
+                    actor_role="AUDITOR",
+                    resource_id=case.case_id,
+                    outcome=EventOutcome.SUCCESS,
+                    description=(
+                        "Synthetic forensic investigation created."
+                    )
+                )
+            )
+
         return {
+
+            **({
+                "case_id": case.case_id if case else None,
+                "case_status": case.status if case else None
+            } if case_registry is not None else {}),
 
             "leak_analysis": {
 
@@ -253,6 +316,75 @@ def create_forensic_router(
             "recovery_authorized": False
         }
 
+
+    if case_registry is not None:
+
+        @router.get("/forensics/cases/{case_id}")
+        def get_case(case_id: str):
+
+            case = case_registry.get(case_id)
+
+            if case is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Investigation case not found"
+                )
+
+            return asdict(case)
+
+        @router.post("/forensics/cases/{case_id}/review")
+        def review_case(
+            case_id: str,
+            request: ReviewRequest,
+            reviewer=Depends(reviewer_authorize)
+        ):
+
+            if (
+                not isinstance(reviewer, str)
+                or not reviewer.strip()
+            ):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Authenticated reviewer required"
+                )
+
+            try:
+                case = case_registry.review(
+                    case_id,
+                    request.reviewed_question_ids,
+                    reviewer
+                )
+
+            except KeyError:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Investigation case not found"
+                ) from None
+
+            except ValueError:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Invalid evidence or case state"
+                ) from None
+
+            sentinel.record_event(
+                SecurityEvent(
+                    event_type=EventType.FORENSIC_CASE_REVIEWED,
+                    actor_id=reviewer,
+                    actor_role="AUDITOR",
+                    resource_id=case.case_id,
+                    outcome=EventOutcome.SUCCESS,
+                    description=(
+                        "Evidence reviewed by authenticated auditor. "
+                        "Recovery not automatically authorized."
+                    )
+                )
+            )
+
+            return {
+                **asdict(case),
+                "recovery_authorized": False
+            }
 
     @router.get("/audit/timeline")
     def audit_timeline(

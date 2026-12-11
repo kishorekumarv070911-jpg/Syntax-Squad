@@ -11,12 +11,13 @@ from fastapi.security import HTTPBearer
 from starlette.concurrency import run_in_threadpool
 
 from backend.security.authentication import Role
+from backend.api.event_bridge import forward_security_event
 
 
 logger = logging.getLogger(__name__)
 
 
-def install_security_audit(app, identity, engine, store):
+def install_security_audit(app, identity, engine, store, sentinel=None):
 
     monitored_routes = {
         "/api/auth/login": "LOGIN",
@@ -24,7 +25,10 @@ def install_security_audit(app, identity, engine, store):
         "/api/release/qr": "QR_ISSUANCE",
         "/api/release/authorize": "PAPER_RELEASE",
         "/api/ownership/revoke": "ACCESS_REVOCATION",
-        "/api/ownership/transfer": "OWNERSHIP_TRANSFER"
+        "/api/ownership/transfer": "OWNERSHIP_TRANSFER",
+        "/api/phoenix/activate": "PHOENIX_ACTIVATION",
+        "/api/phoenix/assign": "PHOENIX_ASSIGNMENT",
+        "/api/phoenix/suspend": "PHOENIX_SUSPENSION"
     }
 
     @app.middleware("http")
@@ -61,6 +65,37 @@ def install_security_audit(app, identity, engine, store):
             except PermissionError:
                 pass
 
+        # Require an audit intent before sensitive mutations.
+        # Emergency suspension must remain available during
+        # an audit storage outage.
+
+        if (
+            actor_role == "authority"
+            and path in {
+                "/api/phoenix/activate",
+                "/api/phoenix/assign"
+            }
+        ):
+            try:
+                await run_in_threadpool(
+                    store.record_event,
+                    actor_id=actor_id,
+                    actor_role=actor_role,
+                    event_type=monitored_routes[path] + "_INTENT",
+                    risk_level="HIGH",
+                    reason="Authorized recovery operation requested",
+                    status="PENDING"
+                )
+            except sqlite3.Error:
+                logger.error("Recovery audit storage unavailable")
+
+                return JSONResponse(
+                    status_code=503,
+                    content={
+                        "detail": "Audit service unavailable"
+                    }
+                )
+
         response = await call_next(request)
 
         actor_id, actor_role = getattr(
@@ -79,6 +114,18 @@ def install_security_audit(app, identity, engine, store):
             risk = "LOW"
             status = "SUCCESS"
             reason = "Authorized operation completed"
+
+            if path.startswith("/api/phoenix/"):
+                revision = getattr(
+                    request.state,
+                    "phoenix_revision",
+                    None
+                )
+
+                if type(revision) is int:
+                    reason += f"; active revision {revision}"
+
+                risk = "HIGH"
 
         elif code >= 500:
 
@@ -140,6 +187,25 @@ def install_security_audit(app, identity, engine, store):
                     content={
                         "detail": "Audit service unavailable"
                     }
+                )
+
+        if sentinel is not None:
+
+            try:
+
+                await run_in_threadpool(
+                    forward_security_event,
+                    sentinel,
+                    actor_id=actor_id,
+                    actor_role=actor_role,
+                    event_type=event_type,
+                    reason=reason
+                )
+
+            except (sqlite3.Error, ValueError):
+
+                logger.error(
+                    "Sentinel event forwarding failed"
                 )
 
         return response
