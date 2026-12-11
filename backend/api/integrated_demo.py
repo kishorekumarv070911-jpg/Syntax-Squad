@@ -3,10 +3,11 @@
 
 import os
 import secrets
+import math
 
 from datetime import datetime, timedelta, timezone
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Depends, HTTPException
 from backend.security.audit_store import GhostAuditStore
 from backend.api.security_audit import install_security_audit
 
@@ -50,10 +51,19 @@ from backend.forensics.team_bridge import (
 )
 
 from backend.monitoring.sentinel import SentinelService
+from backend.monitoring.event_schema import (
+    SecurityEvent,
+    EventType,
+    EventOutcome,
+)
 from backend.monitoring.security_audit_bridge import SecurityAuditBridge
 from backend.audit.time_machine import TimeMachine
 from backend.audit.trusted_checkpoint import TrustedCheckpointProvider
 from backend.forensics.api_router import create_forensic_router
+from backend.forensics.case_registry import ForensicCaseRegistry
+from backend.forensics.phoenix_bridge import PhoenixCaseService
+from backend.phoenix.api_router import create_phoenix_router
+from backend.forensics.team_bridge import make_role_principal_authorizer
 
 
 def build_demo(release_seconds=180, clock=None):
@@ -350,6 +360,20 @@ def build_demo(release_seconds=180, clock=None):
         audit_bridge
     )
 
+    case_registry = ForensicCaseRegistry()
+
+    app.state.forensic_case_registry = case_registry
+
+    auditor_authorizer = make_role_principal_authorizer(
+        identity,
+        Role.AUDITOR
+    )
+
+    def authenticated_reviewer(
+        principal=Depends(auditor_authorizer)
+    ):
+        return principal.username
+
     app.include_router(
         create_forensic_router(
             sentinel=sentinel,
@@ -360,9 +384,98 @@ def build_demo(release_seconds=180, clock=None):
                 Role.AUDITOR
             ),
             checkpoint_provider=checkpoint_provider,
-            summary_path="/security/forensic-summary"
+            summary_path="/security/forensic-summary",
+            case_registry=case_registry,
+            reviewer_authorize=authenticated_reviewer
         )
     )
+
+    authority_authorizer = make_role_principal_authorizer(
+        identity,
+        Role.AUTHORITY
+    )
+
+    def recovery_clock():
+        return math.floor(
+            (clock() - release_at).total_seconds()
+        )
+
+    phoenix_service = PhoenixCaseService(
+        registry=case_registry,
+        bank=bank,
+        bases=bases,
+        reserve=reserve,
+        papers=variants,
+        clock=recovery_clock
+    )
+
+    app.state.phoenix_service = phoenix_service
+
+    def audited_recovery_proposal(case_id, principal):
+
+        case = case_registry.get(case_id)
+
+        def record(event_type, outcome, description):
+
+            sentinel.record_event(
+                SecurityEvent(
+                    event_type=event_type,
+                    actor_id=principal.username,
+                    actor_role="AUTHORITY",
+                    resource_id=case.case_id if case else None,
+                    outcome=outcome,
+                    description=description
+                )
+            )
+
+        try:
+
+            result = phoenix_service.propose(
+                case_id,
+                principal
+            )
+
+        except HTTPException as error:
+
+            if error.status_code == 409:
+
+                record(
+                    EventType.PHOENIX_PROPOSAL_DENIED,
+                    EventOutcome.DENIED,
+                    "Recovery proposal rejected by policy."
+                )
+
+            raise
+
+        if result is None:
+
+            record(
+                EventType.PHOENIX_PROPOSAL_DENIED,
+                EventOutcome.DENIED,
+                "Reviewed recovery case unavailable."
+            )
+
+        elif result["status"] == "PENDING_AUTHORIZATION":
+
+            record(
+                EventType.PHOENIX_PROPOSAL_PREPARED,
+                EventOutcome.SUCCESS,
+                "Pending recovery proposal returned. "
+                "No paper activation performed."
+            )
+
+        return result
+
+    app.include_router(
+        create_phoenix_router(
+            status_provider=phoenix_service.status,
+            propose_for_case=audited_recovery_proposal,
+            authorize_status=authority_authorizer,
+            authorize_proposal=authority_authorizer
+        )
+    )
+
+    print("Protected Phoenix API connected.", flush=True)
 
     print("Security audit bridge connected.", flush=True)
     print("Forensic API routes registered.", flush=True)

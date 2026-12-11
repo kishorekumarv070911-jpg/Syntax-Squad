@@ -111,6 +111,11 @@ class RiskEngine:
                 f"within {self.WINDOW_MINUTES} minutes."
             )
 
+        elif event.event_type == EventType.PHOENIX_PROPOSAL_DENIED:
+
+            risk = RiskLevel.MEDIUM
+            reason = "Phoenix recovery proposal was denied."
+
         elif event.event_type == EventType.RELEASE_DENIED:
 
             risk = RiskLevel.MEDIUM
