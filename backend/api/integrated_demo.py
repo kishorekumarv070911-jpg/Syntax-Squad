@@ -61,7 +61,7 @@ from backend.forensics.api_router import create_forensic_router
 def build_demo(release_seconds=180, clock=None):
     """Initialize a synthetic examination environment."""
 
-    if not 10 <= release_seconds <= 1800:
+    if not 10 <= release_seconds <= 21600:
         raise ValueError("Invalid release countdown")
 
     clock = clock or (
@@ -394,6 +394,17 @@ def build_demo(release_seconds=180, clock=None):
             ],
             "scheduled_release": release_at.isoformat()
         }
+
+
+    from backend.phoenix.lifecycle import install_phoenix_lifecycle
+
+    install_phoenix_lifecycle(
+        app, identity, bank, bases, reserve,
+        variants, engines, release_at,
+        clock, audit_store, version
+    )
+
+    print("Phoenix lifecycle registered.", flush=True)
 
     return app, credentials, release_at
 
