@@ -1,3 +1,4 @@
+import LivePanel from './LivePanel.jsx'
 import { useEffect, useState } from 'react'
 
 import {
@@ -109,6 +110,7 @@ export default function Centres() {
 
   return (
     <div className="space-y-6">
+      <LivePanel mode="release" />
 
       <div className="flex flex-wrap items-center justify-between gap-4">
 
@@ -151,7 +153,7 @@ export default function Centres() {
         <p className="text-sm text-amber-300">
           Synthetic examination environment.
           Centre counts are specification targets.
-          Protected QR retrieval awaits authentication integration.
+          Authenticated release status is available above; QR retrieval requires the authorized backend workflow.
         </p>
 
       </div>
@@ -166,7 +168,7 @@ export default function Centres() {
       {!loading && (!spec || !status) && (
         <p className="rounded-xl bg-red-500/10 p-4 text-sm text-red-400">
           One or more backend services are unavailable.
-          Check ports 8000 and 8001.
+          Check ports 8010 and 8002.
         </p>
       )}
 

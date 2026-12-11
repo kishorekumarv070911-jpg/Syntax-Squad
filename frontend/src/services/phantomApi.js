@@ -17,6 +17,8 @@ export async function apiRequest(
   const response = await fetch(`${BASE}${endpoint}`, {
     method,
     headers,
+    cache: "no-store",
+    signal: AbortSignal.timeout(30000),
     body: body === undefined
       ? undefined
       : JSON.stringify(body),
@@ -35,6 +37,9 @@ export async function apiRequest(
     throw error;
   }
 
+  if (data === null && response.status !== 204) {
+    throw new Error("Backend returned a non-JSON response.");
+  }
   return data;
 }
 

@@ -1,3 +1,4 @@
+import LivePanel from './LivePanel.jsx'
 import { useState, useEffect } from 'react'
 
 import {
@@ -64,7 +65,7 @@ export default function Vault() {
         if (active) {
           setStatus(null)
           setError(
-            'Security demo unavailable. Check the backend on port 8001.'
+            'Unified security demo unavailable. Check port 8002.'
           )
         }
       } finally {
@@ -112,6 +113,7 @@ export default function Vault() {
 
   return (
     <div className="space-y-6">
+      <LivePanel mode="release" />
 
       <div className="flex flex-wrap items-center justify-between gap-4">
 
@@ -146,8 +148,7 @@ export default function Vault() {
         <AlertTriangle className="shrink-0 text-amber-400" />
 
         <p className="text-sm text-amber-300">
-          Separate synthetic security demonstration.
-          Shared paper registry and identity integration pending.
+          Unified synthetic security demonstration. Authenticate above for actual trustee and release status.
         </p>
 
       </div>

@@ -1,3 +1,4 @@
+import LivePanel from './LivePanel.jsx'
 import { useEffect, useState } from 'react'
 
 import {
@@ -84,6 +85,7 @@ export default function Generation() {
 
   return (
     <div className="space-y-6">
+      <LivePanel mode="generation" />
 
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -113,8 +115,7 @@ export default function Generation() {
         <AlertTriangle className="shrink-0 text-amber-400" />
 
         <p className="text-sm text-amber-300">
-          Specification targets only. Actual generation and
-          fairness results are awaiting API integration.
+          The cards below are specification targets. Authenticate above for measured generation and fairness results.
         </p>
       </div>
 
