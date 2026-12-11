@@ -1,3 +1,4 @@
+import LiveStatus from './pages/LiveStatus.jsx'
 import { useEffect, useState } from 'react'
 import Operations from "./pages/Operations.jsx";
 import Generation from './pages/Generation.jsx'
@@ -799,10 +800,10 @@ function DashboardLayout() {
        
 <Routes>
   <Route path="/" element={<CommandDashboard />} />
-  <Route path="/generation" element={<Generation />} />
-  <Route path="/paper-generation" element={<Generation />} />
-  <Route path="/vault" element={<Vault />} />
-  <Route path="/centres" element={<Centres />} />
+  <Route path="/generation" element={<><Generation /><LiveStatus generation /></>} />
+  <Route path="/paper-generation" element={<><Generation /><LiveStatus generation /></>} />
+  <Route path="/vault" element={<><Vault /><LiveStatus /></>} />
+  <Route path="/centres" element={<><Centres /><LiveStatus /></>} />
   <Route path="/operations" element={<Operations />} />
   <Route path="/monitoring" element={<Operations />} />
   <Route path="/forensics" element={<Operations />} />
